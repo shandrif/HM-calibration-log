@@ -352,20 +352,34 @@ app.post('/api/batches/:id/shots', requireStore, async (c) => {
     .bind(day, store.id, id)
     .first<{ k: number; v: string }>();
   if (!hit) return err(c, 404, 'not_found');
-  const b = safeJson<Batch>(hit.v, {} as Batch);
-  if (!b.s?.startsWith('espresso') || b.v) return err(c, 409, 'not_espresso');
+  const cur = safeJson<Batch>(hit.v, {} as Batch);
+  if (!cur.s?.startsWith('espresso') || cur.v) return err(c, 409, 'not_espresso');
   const now = Date.now();
-  b.s1 = (b.s1 ?? 0) + d1;
-  b.s2 = (b.s2 ?? 0) + d2;
-  b.st = [...(b.st ?? []), ...Array.from({ length: d1 + d2 }, () => now)].slice(-40);
-  const res = await c.env.DB.prepare(
-    `UPDATE days SET batches = json_set(batches, '$[' || CAST(?4 AS INTEGER) || ']', json(?5))
-     WHERE day = ?1 AND store_id = ?2 AND json_extract(batches, '$[' || CAST(?4 AS INTEGER) || '].id') = ?3`,
+  // Counters and the timestamp list are updated inside the UPDATE itself (not read-modify-write
+  // in the Worker), so two taps at once, or a void/discard landing in between, can't overwrite
+  // each other. st keeps the last 40 timestamps, as before.
+  const p = `'$[' || CAST(?4 AS INTEGER) || ']`;
+  const row = await c.env.DB.prepare(
+    `UPDATE days SET batches = json_set(batches,
+        ${p}.s1', COALESCE(json_extract(batches, ${p}.s1'), 0) + CAST(?5 AS INTEGER),
+        ${p}.s2', COALESCE(json_extract(batches, ${p}.s2'), 0) + CAST(?6 AS INTEGER),
+        ${p}.st', json((SELECT json_group_array(v) FROM (
+          SELECT o, v FROM (
+            SELECT o, v FROM (
+              SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(COALESCE(json_extract(batches, ${p}.st'), '[]'))
+              UNION ALL
+              SELECT 1000000 + n, CAST(?7 AS INTEGER) FROM (WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < ?5 + ?6) SELECT n FROM r)
+            ) ORDER BY o DESC LIMIT 40
+          ) ORDER BY o
+        ))))
+     WHERE day = ?1 AND store_id = ?2 AND json_extract(batches, ${p}.id') = ?3
+       AND json_extract(batches, ${p}.v') IS NULL
+     RETURNING json_extract(batches, ${p}') AS b`,
   )
-    .bind(day, store.id, id, hit.k, JSON.stringify(b))
-    .run();
-  if (!res.meta.changes) return err(c, 409, 'conflict');
-  return c.json({ now, batch: b });
+    .bind(day, store.id, id, hit.k, d1, d2, now)
+    .first<{ b: string }>();
+  if (!row) return err(c, 409, 'conflict');
+  return c.json({ now, batch: safeJson<Batch>(row.b, cur) });
 });
 
 /** Change the current batch (lot) number of one bean for this store. */
@@ -377,15 +391,35 @@ app.put('/api/beans', requireStore, async (c) => {
   const batch = normalizeBatch(b.batch);
   if (!batch) return err(c, 400, 'bad_batch');
   const by = String(b.by ?? '').trim().slice(0, 40);
-  const beans = safeJson<Partial<Record<BeanKey, BeanBatch>>>(store.beans, {});
-  const prev = beans[bean];
-  const recent = [prev?.cur, ...(prev?.recent ?? [])].filter((x): x is string => !!x && x !== batch);
-  beans[bean] = { cur: batch, recent: [...new Set(recent)].slice(0, 6), at: Date.now(), by };
-  await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE stores SET beans = ?1 WHERE id = ?2').bind(JSON.stringify(beans), store.id),
-    c.env.DB.prepare('INSERT INTO bean_changes (store_id, bean, batch, by, at) VALUES (?1, ?2, ?3, ?4, ?5)').bind(store.id, bean, batch, by, Date.now()),
-  ]);
-  return c.json({ beans });
+  // Only this bean's entry is written (json_set), and only if it is still what was read, so
+  // changes to other beans, or a concurrent change to this one, are never overwritten.
+  // The audit row is inserted only when the update applied. On a clash re-read and retry.
+  let current = store.beans;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (attempt) {
+      const row = await c.env.DB.prepare('SELECT beans FROM stores WHERE id = ?1').bind(store.id).first<{ beans: string }>();
+      current = row?.beans ?? '{}';
+    }
+    const prev = safeJson<Partial<Record<BeanKey, BeanBatch>>>(current, {})[bean];
+    const recent = [prev?.cur, ...(prev?.recent ?? [])].filter((x): x is string => !!x && x !== batch);
+    const at = Date.now();
+    const entry = JSON.stringify({ cur: batch, recent: [...new Set(recent)].slice(0, 6), at, by });
+    const prevJson = prev === undefined ? null : JSON.stringify(prev);
+    const [upd] = await c.env.DB.batch<{ beans: string }>([
+      c.env.DB.prepare(
+        `UPDATE stores SET beans = json_set(beans, '$.' || ?2, json(?3))
+         WHERE id = ?1 AND json_extract(beans, '$.' || ?2) IS json(?4)
+         RETURNING beans`,
+      ).bind(store.id, bean, entry, prevJson),
+      c.env.DB.prepare(
+        `INSERT INTO bean_changes (store_id, bean, batch, by, at)
+         SELECT ?1, ?2, ?3, ?4, ?5 WHERE json_extract((SELECT beans FROM stores WHERE id = ?1), '$.' || ?2) = json(?6)`,
+      ).bind(store.id, bean, batch, by, at, entry),
+    ]);
+    const row = upd.results[0];
+    if (row) return c.json({ beans: safeJson<Partial<Record<BeanKey, BeanBatch>>>(row.beans, {}) });
+  }
+  return err(c, 409, 'conflict');
 });
 
 app.put('/api/staff', requireStore, async (c) => {
