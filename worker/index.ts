@@ -853,12 +853,11 @@ async function refreshUsage(env: Env): Promise<UsageSnapshot> {
   return snap;
 }
 
-/** Once per shift, an hour after it starts: remind stores that have not done their grind check. */
-async function sendCheckReminders(env: Env, scheduled: number) {
-  if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) return;
+/** Once per shift, an hour after it starts: stores that have not done their grind check (to be reminded). */
+async function checkReminderStores(env: Env, scheduled: number): Promise<number[]> {
   const minute = Math.floor(scheduled / 60000) * 60000;
   const cur = shiftOf(minute, tz(env));
-  if (minute - cur.start !== CHECK_GRACE_MS || cur.start < CHECKS_SINCE_MS) return;
+  if (minute - cur.start !== CHECK_GRACE_MS || cur.start < CHECKS_SINCE_MS) return [];
   const { results } = await env.DB.prepare(
     `SELECT DISTINCT p.store_id AS sid FROM push_subs p JOIN stores s ON s.id = p.store_id
      WHERE s.active = 1
@@ -866,11 +865,11 @@ async function sendCheckReminders(env: Env, scheduled: number) {
   )
     .bind(cur.day, cur.sh, GRIND_BEANS.length)
     .all<{ sid: number }>();
-  await tickleStores(env, results.map((r) => r.sid));
+  return results.map((r) => r.sid);
 }
 
-async function sendExpiryPushes(env: Env, scheduled: number) {
-  if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) return;
+/** Stores with a batch that expired during the last minute (to be tickled). */
+async function expiredBatchStores(env: Env, scheduled: number): Promise<number[]> {
   const end = Math.floor(scheduled / 60000) * 60000;
   const start = end - 60000;
   const [today, yesterday] = todayAndYesterday(env, end);
@@ -894,18 +893,55 @@ async function sendExpiryPushes(env: Env, scheduled: number) {
   )
     .bind(today, yesterday, start, end)
     .all<{ sid: number }>();
-  await tickleStores(env, results.map((r) => r.sid));
+  return results.map((r) => r.sid);
+}
+
+/**
+ * Workers Free allows 50 subrequests per invocation; past that every fetch throws (and the
+ * catch below would swallow it, so those devices silently got nothing). The minute job makes
+ * at most 5 D1 calls (2 store lookups, 1 backlog + subscription batch, 1 backlog write,
+ * 1 cleanup batch), so cap push fetches at 40 to stay at <= 45 in total.
+ */
+const MAX_PUSHES_PER_RUN = 40;
+/** Endpoints beyond the cap wait in meta('push_pending') for the next minute. */
+const PUSH_BACKLOG_KEY = 'push_pending';
+
+/** Every-minute job: expiry tickles and grind-check reminders, sent as one capped fan-out. */
+async function minutePushes(env: Env, scheduled: number) {
+  if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) return;
+  const [expired, reminders] = await Promise.all([expiredBatchStores(env, scheduled), checkReminderStores(env, scheduled)]);
+  await tickleStores(env, [...new Set([...expired, ...reminders])]);
 }
 
 async function tickleStores(env: Env, ids: number[]) {
-  if (!ids.length || !env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) return;
-  const subs = await env.DB.prepare(`SELECT endpoint FROM push_subs WHERE store_id IN (${ids.map((_, i) => `?${i + 1}`).join(',')})`)
-    .bind(...ids)
-    .all<{ endpoint: string }>();
+  if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) return;
+  // One D1 call: the backlog left by an earlier run, and the subscriptions of the given stores
+  // plus those backlog endpoints that are still subscribed. Backlog goes first so a deferred
+  // device waits at most a minute or two.
+  const pendingSql = `SELECT value FROM json_each(COALESCE((SELECT v FROM meta WHERE k = '${PUSH_BACKLOG_KEY}'), '[]'))`;
+  const storeSql = ids.length ? `store_id IN (${ids.map((_, i) => `?${i + 1}`).join(',')}) OR ` : '';
+  const [backlogRes, subsRes] = await env.DB.batch<{ n: number } | { endpoint: string }>([
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM (${pendingSql})`),
+    env.DB.prepare(
+      `SELECT endpoint FROM push_subs WHERE ${storeSql}endpoint IN (${pendingSql})
+       ORDER BY endpoint IN (${pendingSql}) DESC, created_at`,
+    ).bind(...ids),
+  ]);
+  const hadBacklog = ((backlogRes.results[0] as { n: number } | undefined)?.n ?? 0) > 0;
+  const subs = subsRes.results as { endpoint: string }[];
+  if (!subs.length && !hadBacklog) return;
+  const now = subs.slice(0, MAX_PUSHES_PER_RUN);
+  const later = subs.slice(MAX_PUSHES_PER_RUN).map((r) => r.endpoint);
+  if (later.length || hadBacklog) {
+    await env.DB.prepare(`INSERT INTO meta (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = excluded.v`)
+      .bind(PUSH_BACKLOG_KEY, JSON.stringify(later))
+      .run();
+  }
+  if (later.length) console.warn(`push fan-out capped: sending ${now.length}, deferred ${later.length} to next minute`);
   const subject = env.PUBLIC_ORIGIN || 'https://hm-calibration.workers.dev';
   const gone: string[] = [];
   await Promise.all(
-    subs.results.map(async ({ endpoint }) => {
+    now.map(async ({ endpoint }) => {
       try {
         const alive = await sendTickle(endpoint, { publicKey: env.VAPID_PUBLIC_KEY, privateJwk: env.VAPID_PRIVATE_JWK!, subject });
         if (!alive) gone.push(endpoint);
@@ -1030,8 +1066,7 @@ export default {
     else if (event.cron === '7 * * * *') {
       if (env.ANALYTICS_TOKEN && env.ACCOUNT_ID) ctx.waitUntil(refreshUsage(env).then(() => undefined));
     } else {
-      ctx.waitUntil(sendExpiryPushes(env, event.scheduledTime));
-      ctx.waitUntil(sendCheckReminders(env, event.scheduledTime));
+      ctx.waitUntil(minutePushes(env, event.scheduledTime));
     }
   },
 } satisfies ExportedHandler<Env>;
