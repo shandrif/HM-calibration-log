@@ -20,7 +20,7 @@
   ],
   "triggers": {
     // every minute: expiry push notifications; 21:30 UTC = 00:30 Riyadh: retention; hourly: usage check
-    "crons": ["* * * * *", "30 21 * * *", "7 * * * *"]
+    "crons": ["* * * * *", "30 21 * * *", "7 */3 * * *"]
   },
   "vars": {
     "TZ_OFFSET_MIN": "180",

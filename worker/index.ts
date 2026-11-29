@@ -753,8 +753,10 @@ app.get('/api/admin/waste', requireAdmin, async (c) => {
     for (const [sid, slots] of Object.entries(d)) for (const [slot, v] of Object.entries(slots)) add(sid, slot, v);
   }
   // today (and any day not summarised yet) are computed live
+  // only days that have logs but no saved summary yet (usually just today) are computed live
+  const logged = await daysWithLogs(c.env, from, to);
   const missing: string[] = [];
-  for (let d = from; d <= to && missing.length < 93; d = nextDay(d)) if (!covered.has(d) && d <= today) missing.push(d);
+  for (let d = from; d <= to && missing.length < 93; d = nextDay(d)) if (!covered.has(d) && d <= today && logged.has(d)) missing.push(d);
   for (const day of missing) {
     for (const r of await aggregateDay(c.env, day)) add(String(r.sid), r.slot, [r.ml, r.n, r.batches, r.w1, r.w2, r.wg, r.s1, r.s2]);
   }
@@ -829,8 +831,9 @@ app.get('/api/admin/batches', requireAdmin, async (c) => {
     .all<{ day: string; data: string }>();
   const covered = new Set(results.map((r) => r.day));
   for (const r of results) for (const row of safeJson<BatchRow[]>(r.data, [])) add(r.day, row);
+  const logged = await daysWithLogs(c.env, from, to);
   for (let d = from, guard = 0; d <= to && d <= today && guard < 93; d = nextDay(d), guard++) {
-    if (!covered.has(d)) for (const row of await aggregateBatchDay(c.env, d)) add(d, row);
+    if (!covered.has(d) && logged.has(d)) for (const row of await aggregateBatchDay(c.env, d)) add(d, row);
   }
   return c.json({ from, to, rows: [...acc.values()] });
 });
@@ -853,18 +856,22 @@ async function refreshUsage(env: Env): Promise<UsageSnapshot> {
   return snap;
 }
 
+const REMINDER_SPREAD = 5;
+
 /** Once per shift, an hour after it starts: remind stores that have not done their grind check. */
 async function sendCheckReminders(env: Env, scheduled: number) {
   if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) return;
   const minute = Math.floor(scheduled / 60000) * 60000;
   const cur = shiftOf(minute, tz(env));
-  if (minute - cur.start !== CHECK_GRACE_MS || cur.start < CHECKS_SINCE_MS) return;
+  // spread over 5 minutes (a fifth of the stores each minute) so no single run sends every notification
+  const slot = (minute - cur.start - CHECK_GRACE_MS) / 60000;
+  if (slot < 0 || slot >= REMINDER_SPREAD || cur.start < CHECKS_SINCE_MS) return;
   const { results } = await env.DB.prepare(
     `SELECT DISTINCT p.store_id AS sid FROM push_subs p JOIN stores s ON s.id = p.store_id
-     WHERE s.active = 1
+     WHERE s.active = 1 AND p.store_id % ?4 = ?5
        AND (SELECT COUNT(DISTINCT bean) FROM checks k WHERE k.store_id = p.store_id AND k.sd = ?1 AND k.sh = ?2) < ?3`,
   )
-    .bind(cur.day, cur.sh, GRIND_BEANS.length)
+    .bind(cur.day, cur.sh, GRIND_BEANS.length, REMINDER_SPREAD, slot)
     .all<{ sid: number }>();
   await tickleStores(env, results.map((r) => r.sid));
 }
@@ -919,16 +926,20 @@ async function tickleStores(env: Env, ids: number[]) {
   }
 }
 
+/** Days in a range that have any logs (one small indexed query). */
+async function daysWithLogs(env: Env, from: string, to: string) {
+  const { results } = await env.DB.prepare('SELECT DISTINCT day FROM days WHERE day >= ?1 AND day <= ?2').bind(from, to).all<{ day: string }>();
+  return new Set(results.map((r) => r.day));
+}
+
 function nextDay(day: string) {
   const d = new Date(day + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
 }
 
-/** Totals for one day, computed inside the database (keeps Worker CPU tiny). Reset batches are ignored. */
-async function aggregateDay(env: Env, day: string) {
-  const { results } = await env.DB.prepare(
-    `SELECT d.store_id AS sid, json_extract(j.value, '$.s') AS slot,
+/** Per store / item totals for one day (?1), computed inside the database. Reset batches are ignored. */
+const DAY_AGG_SQL = `SELECT d.store_id AS sid, json_extract(j.value, '$.s') AS slot,
             SUM(COALESCE(json_extract(j.value, '$.dl'), 0)) AS ml,
             SUM(CASE WHEN COALESCE(json_extract(j.value, '$.dl'), 0) > 0 THEN 1 ELSE 0 END) AS n,
             COUNT(*) AS batches,
@@ -940,19 +951,10 @@ async function aggregateDay(env: Env, day: string) {
             SUM(COALESCE(json_extract(j.value, '$.s2'), 0)) AS s2
      FROM days d, json_each(d.batches) j
      WHERE d.day = ?1 AND json_extract(j.value, '$.v') IS NULL
-     GROUP BY d.store_id, slot`,
-  )
-    .bind(day)
-    .all<{ sid: number; slot: string; ml: number; n: number; batches: number; w1: number; w2: number; wg: number; s1: number; s2: number }>();
-  return results;
-}
+     GROUP BY d.store_id, slot`;
 
-type BatchRow = [number, string, string, number, number, number, number, number, number, number, number, number | null, number | null, number | null, number | null, number?, number?];
-
-/** Per store / batch / slot totals for one day, computed inside the database. Reset batches are ignored. */
-async function aggregateBatchDay(env: Env, day: string): Promise<BatchRow[]> {
-  const { results } = await env.DB.prepare(
-    `SELECT d.store_id AS sid, json_extract(j.value, '$.bn') AS bn, json_extract(j.value, '$.s') AS slot,
+/** Per store / bean batch / item totals for one day (?1). */
+const BATCH_AGG_SQL = `SELECT d.store_id AS sid, json_extract(j.value, '$.bn') AS bn, json_extract(j.value, '$.s') AS slot,
             COUNT(*) AS logs,
             SUM(COALESCE(json_extract(j.value, '$.dl'), 0)) AS ml,
             SUM(CASE WHEN COALESCE(json_extract(j.value, '$.dl'), 0) > 0 THEN 1 ELSE 0 END) AS n,
@@ -967,8 +969,35 @@ async function aggregateBatchDay(env: Env, day: string): Promise<BatchRow[]> {
             SUM(COALESCE(json_extract(j.value, '$.s1'), 0)) AS s1, SUM(COALESCE(json_extract(j.value, '$.s2'), 0)) AS s2
      FROM days d, json_each(d.batches) j
      WHERE d.day = ?1 AND json_extract(j.value, '$.v') IS NULL AND json_extract(j.value, '$.bn') IS NOT NULL
-     GROUP BY d.store_id, bn, slot`,
-  )
+     GROUP BY d.store_id, bn, slot`;
+
+/**
+ * The nightly summaries are built and saved entirely inside the database (no rows come back to the
+ * Worker), which keeps the nightly run's CPU time tiny on the free plan.
+ */
+const SAVE_DAY_SQL = `INSERT INTO stats_daily (day, data)
+  SELECT ?1, COALESCE((SELECT json_group_object(sid, json(slots)) FROM (
+    SELECT sid, json_group_object(slot, json_array(ml, n, batches, w1, w2, wg, s1, s2)) AS slots
+    FROM (${DAY_AGG_SQL}) GROUP BY sid)), '{}') WHERE 1
+  ON CONFLICT (day) DO UPDATE SET data = excluded.data`;
+const SAVE_BATCH_SQL = `INSERT INTO batch_daily (day, data)
+  SELECT ?1, COALESCE((SELECT json_group_array(json_array(sid, bn, slot, logs, ml, n, w1, w2, wg, sd1, sd2, mn1, mx1, mn2, mx2, s1, s2))
+    FROM (${BATCH_AGG_SQL})), '[]') WHERE 1
+  ON CONFLICT (day) DO UPDATE SET data = excluded.data`;
+
+/** Totals for one day, computed inside the database (keeps Worker CPU tiny). Reset batches are ignored. */
+async function aggregateDay(env: Env, day: string) {
+  const { results } = await env.DB.prepare(DAY_AGG_SQL)
+    .bind(day)
+    .all<{ sid: number; slot: string; ml: number; n: number; batches: number; w1: number; w2: number; wg: number; s1: number; s2: number }>();
+  return results;
+}
+
+type BatchRow = [number, string, string, number, number, number, number, number, number, number, number, number | null, number | null, number | null, number | null, number?, number?];
+
+/** Per store / batch / slot totals for one day, computed inside the database. Reset batches are ignored. */
+async function aggregateBatchDay(env: Env, day: string): Promise<BatchRow[]> {
+  const { results } = await env.DB.prepare(BATCH_AGG_SQL)
     .bind(day)
     .all<Record<string, number | string | null>>();
   return results.map((r) => [
@@ -983,38 +1012,19 @@ async function nightly(env: Env) {
   const now = Date.now();
   const days: string[] = [];
   for (let i = 1; i <= 7; i++) days.push(dayKey(now - i * 24 * 3600 * 1000, tz(env)));
-  const { results: have } = await env.DB.prepare(
-    `SELECT day FROM stats_daily WHERE day IN (${days.map((_, i) => `?${i + 1}`).join(',')})`,
-  )
-    .bind(...days)
-    .all<{ day: string }>();
+  const inList = days.map((_, i) => `?${i + 1}`).join(',');
+  // yesterday is always (re)built; earlier days in the week only if a summary is missing and there were logs
+  const [{ results: have }, { results: logged }] = await env.DB.batch([
+    env.DB.prepare(`SELECT day FROM stats_daily WHERE day IN (${inList}) AND day IN (SELECT day FROM batch_daily)`).bind(...days),
+    env.DB.prepare(`SELECT DISTINCT day FROM days WHERE day IN (${inList})`).bind(...days),
+  ]) as [D1Result<{ day: string }>, D1Result<{ day: string }>];
   const done = new Set(have.map((r) => r.day));
-  for (const day of days) {
-    if (done.has(day) && day !== days[0]) continue;
-    const rows = await aggregateDay(env, day);
-    const data: Record<string, Record<string, number[]>> = {};
-    for (const r of rows) (data[r.sid] ??= {})[r.slot] = [r.ml, r.n, r.batches, r.w1, r.w2, r.wg, r.s1, r.s2];
-    await env.DB.prepare(`INSERT INTO stats_daily (day, data) VALUES (?1, ?2) ON CONFLICT (day) DO UPDATE SET data = excluded.data`)
-      .bind(day, JSON.stringify(data))
-      .run();
-  }
-  // per-batch summary for the same days
-  const { results: haveB } = await env.DB.prepare(
-    `SELECT day FROM batch_daily WHERE day IN (${days.map((_, i) => `?${i + 1}`).join(',')})`,
-  )
-    .bind(...days)
-    .all<{ day: string }>();
-  const doneB = new Set(haveB.map((r) => r.day));
-  for (const day of days) {
-    if (doneB.has(day) && day !== days[0]) continue;
-    await env.DB.prepare(`INSERT INTO batch_daily (day, data) VALUES (?1, ?2) ON CONFLICT (day) DO UPDATE SET data = excluded.data`)
-      .bind(day, JSON.stringify(await aggregateBatchDay(env, day)))
-      .run();
-  }
-
+  const withLogs = new Set(logged.map((r) => r.day));
+  const todo = days.filter((d, i) => i === 0 || (!done.has(d) && withLogs.has(d)));
   const keep = Number(env.RETENTION_DAYS || 92);
   const cutoff = dayKey(now - keep * 24 * 3600 * 1000, tz(env));
   await env.DB.batch([
+    ...todo.flatMap((d) => [env.DB.prepare(SAVE_DAY_SQL).bind(d), env.DB.prepare(SAVE_BATCH_SQL).bind(d)]),
     env.DB.prepare('DELETE FROM days WHERE day < ?1').bind(cutoff),
     env.DB.prepare('DELETE FROM stats_daily WHERE day < ?1').bind(cutoff),
     env.DB.prepare('DELETE FROM batch_daily WHERE day < ?1').bind(cutoff),
@@ -1027,7 +1037,7 @@ export default {
   fetch: app.fetch,
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (event.cron === '30 21 * * *') ctx.waitUntil(nightly(env));
-    else if (event.cron === '7 * * * *') {
+    else if (event.cron === '7 */3 * * *') {
       if (env.ANALYTICS_TOKEN && env.ACCOUNT_ID) ctx.waitUntil(refreshUsage(env).then(() => undefined));
     } else {
       ctx.waitUntil(sendExpiryPushes(env, event.scheduledTime));

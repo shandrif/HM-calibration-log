@@ -107,7 +107,7 @@ All waste is reported as coffee weight (g / kg). Staff still choose litres for t
 - Countdowns run on the device. The app syncs only on open, when the page becomes visible again, and every 10 minutes, and does not poll.
 - Static files are served by Cloudflare without running the Worker (they don't count as requests).
 - PDFs are generated on the device (no server CPU).
-- Scheduled jobs: every minute (expiry push), hourly (usage check), daily 00:30 Riyadh (delete data older than 92 days).
+- Scheduled jobs: every minute (expiry push, grind-check reminders spread over 5 minutes), every 3 hours (usage check), daily 00:30 Riyadh (summaries built inside the database, delete data older than 92 days).
 
 ## Project layout
 
