@@ -115,6 +115,7 @@ export interface Batch {
   dl?: number; // ml discarded from the previous batch of this slot
   v?: number; // voided at
   m?: number; // distance from store (m) when logged
+  nl?: 1; // logged without a location (device did not share it)
 }
 
 /** Beans that carry a batch (lot) number. Hot and cold espresso share one espresso batch;

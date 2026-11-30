@@ -232,8 +232,11 @@ app.post('/api/login', async (c) => {
     return err(c, 401, 'bad_login');
   }
   const geo = checkGeofence(store, parseFix(body.fix));
-  if (!geo.ok) return err(c, 403, geo.reason, { distance: geo.distance });
-  if (store.fail_count) await c.env.DB.prepare('UPDATE stores SET fail_count = 0 WHERE id = ?1').bind(store.id).run();
+  // location is never required: just remember what this sign-in shared (one row update)
+  const loc = store.lat == null ? 'nostore' : geo.distance == null ? 'none' : geo.ok ? 'in' : 'out';
+  await c.env.DB.prepare('UPDATE stores SET fail_count = 0, login_at = ?1, login_loc = ?2, login_dist = ?3 WHERE id = ?4')
+    .bind(now, loc, geo.distance ?? null, store.id)
+    .run();
   const token = await signToken({ sid: store.id, pv: store.pin_ver, iat: now } satisfies Session, c.env.SESSION_SECRET);
   setCookie(c, STORE_COOKIE, token, cookieOpts(c));
   return c.json({ ok: true });
@@ -283,7 +286,6 @@ app.post('/api/batches', requireStore, async (c) => {
   const bag = safeJson<Partial<Record<BeanKey, BeanBatch>>>(store.beans, {})[beanOf(def.slot)];
   if (bagExpired(bag, dayKey(Date.now(), tz(c.env)))) return err(c, 409, 'bag_expired', { exp: bag!.exp });
   const geo = checkGeofence(store, parseFix(body.fix));
-  if (!geo.ok) return err(c, 403, geo.reason, { distance: geo.distance });
 
   const now = Date.now();
   const ready = now + def.brewMs;
@@ -297,6 +299,7 @@ app.post('/api/batches', requireStore, async (c) => {
     if (body.w1 || body.w2) batch.wg = thrownTenths(body.w1, body.w2);
   }
   if (geo.distance != null) batch.m = geo.distance;
+  else if (store.lat != null) batch.nl = 1; // store has a location but the device did not share one
   const bn = safeJson<Partial<Record<BeanKey, BeanBatch>>>(store.beans, {})[beanOf(def.slot)]?.cur;
   if (bn) batch.bn = bn;
   if (tank > 1) batch.k = tank;
@@ -496,8 +499,6 @@ app.post('/api/downtime', requireStore, async (c) => {
   if (!def) return err(c, 400, 'bad_slot');
   const staff = String(body.staff ?? '').trim().slice(0, 40);
   if (!staff) return err(c, 400, 'no_staff');
-  const geo = checkGeofence(store, parseFix(body.fix));
-  if (!geo.ok) return err(c, 403, geo.reason, { distance: geo.distance });
   const open = await c.env.DB.prepare('SELECT id, slot, off_at, on_at, by_off, by_on FROM downtime WHERE store_id = ?1 AND slot = ?2 AND on_at IS NULL')
     .bind(store.id, def.slot)
     .first<DownRow>();
@@ -516,8 +517,6 @@ app.post('/api/downtime/:id/on', requireStore, async (c) => {
   const body = await readBody<{ staff?: string; fix?: unknown }>(c);
   const staff = String(body.staff ?? '').trim().slice(0, 40);
   if (!staff) return err(c, 400, 'no_staff');
-  const geo = checkGeofence(store, parseFix(body.fix));
-  if (!geo.ok) return err(c, 403, geo.reason, { distance: geo.distance });
   const now = Date.now();
   const row = await c.env.DB.prepare(
     'UPDATE downtime SET on_at = ?1, by_on = ?2 WHERE id = ?3 AND store_id = ?4 AND on_at IS NULL RETURNING id, slot, off_at, on_at, by_off, by_on',
@@ -537,8 +536,6 @@ app.post('/api/checks', requireStore, async (c) => {
   if (!isValidCheckInput(body)) return err(c, 400, 'bad_check');
   const staff = String(body.staff ?? '').trim().slice(0, 40);
   if (!staff) return err(c, 400, 'no_staff');
-  const geo = checkGeofence(store, parseFix(body.fix));
-  if (!geo.ok) return err(c, 403, geo.reason, { distance: geo.distance });
   const now = Date.now();
   const g = diagnoseGrind(body.top!, body.mid!, body.base!);
   const r = diagnoseTds(body.tds!);
@@ -622,7 +619,7 @@ app.get('/api/admin/overview', requireAdmin, async (c) => {
   const [stores, stats, usageRow] = await Promise.all([
     c.env.DB.prepare(
       `SELECT id, code, name, name_ar, lat, lng, radius_m, espresso_mode, active, syrve_code, city, region, zone, sub_zone,
-              area_manager, rom, location_type, drive_thru, coord_evidence, opening_date, source, synced_at, tanks, na,
+              area_manager, rom, location_type, drive_thru, coord_evidence, opening_date, source, synced_at, tanks, na, login_at, login_loc, login_dist,
               pin_hash != '' AS has_pin
        FROM stores ORDER BY code`,
     ).all(),
@@ -631,7 +628,10 @@ app.get('/api/admin/overview', requireAdmin, async (c) => {
               SUM(CASE WHEN json_extract(j.value, '$.v') IS NULL THEN 1 ELSE 0 END) AS logs,
               SUM(CASE WHEN json_extract(j.value, '$.v') IS NOT NULL THEN 1 ELSE 0 END) AS voided,
               SUM(CASE WHEN json_extract(j.value, '$.v') IS NULL THEN COALESCE(json_extract(j.value, '$.dl'), 0) ELSE 0 END) AS discarded_ml,
-              MAX(json_extract(j.value, '$.t')) AS last_at
+              MAX(json_extract(j.value, '$.t')) AS last_at,
+              SUM(CASE WHEN json_extract(j.value, '$.m') IS NOT NULL THEN 1 ELSE 0 END) AS located,
+              SUM(CASE WHEN json_extract(j.value, '$.m') > COALESCE((SELECT radius_m FROM stores WHERE id = d.store_id), 500) + 100 THEN 1 ELSE 0 END) AS away,
+              SUM(CASE WHEN json_extract(j.value, '$.nl') = 1 THEN 1 ELSE 0 END) AS unlocated
        FROM days d, json_each(d.batches) j WHERE d.day = ?1 GROUP BY d.store_id`,
     )
       .bind(today)

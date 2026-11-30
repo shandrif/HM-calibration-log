@@ -78,6 +78,13 @@ service (18.8 g / 25.8 g per shot). Three or more within 30 minutes turn the til
 The Log, PDF, admin Bean waste and Batches reports and the Excel exports split espresso waste into calibration
 and service.
 
+## Location (optional)
+
+Location is collected but never required: sign-in and every action work with location allowed, denied or far
+away. When the device shares a location, the distance from the store is saved with each log (`m`), logs without one
+are flagged (`nl`), and each store remembers its last sign-in's result (`login_loc`: in / out / none). Admin store
+cards show it ("📍 in store", "⚠️ 24 km from store", "🚫 no location shared") with today's logs with/without location.
+
 ## Machine off (cleaning)
 
 Every tile has a power button. Turning an item off (for cleaning or servicing) asks who, silences its expiry buzzer

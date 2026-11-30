@@ -146,12 +146,15 @@ export interface AdminStore {
   has_pin: number;
   tanks: string;
   na: string;
+  login_at: number;
+  login_loc: '' | 'in' | 'out' | 'none' | 'nostore';
+  login_dist: number | null;
 }
 export interface AdminOverview {
   now: number;
   today: string;
   stores: AdminStore[];
-  stats: { id: number; logs: number; voided: number; discarded_ml: number; last_at: number | null }[];
+  stats: { id: number; logs: number; voided: number; discarded_ml: number; last_at: number | null; located?: number; away?: number; unlocated?: number }[];
   usage: null | {
     at: number;
     day: string;

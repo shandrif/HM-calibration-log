@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { api, ApiError } from '../lib/api';
-import { getFix, formatDistance } from '../lib/geo';
-import { LocationHelp, locationBlocked } from './LocationHelp';
-import { useI18n, fmt } from '../lib/i18n';
+import { getFix } from '../lib/geo';
+import { locationBlocked } from './LocationHelp';
+import { useI18n } from '../lib/i18n';
 import { Logo } from './Logo';
 
 export function LoginView({ onDone }: { onDone: () => void }) {
@@ -24,16 +24,13 @@ export function LoginView({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setMsg(t.locating);
     try {
+      // location is optional: shared if the device allows it, otherwise sign in without it
       let fix;
       try {
-        fix = await getFix();
+        fix = await getFix(8000);
       } catch {
-        setMsg('');
-        setLocBlocked(true);
-        setBusy(false);
-        return;
+        fix = undefined;
       }
-      setLocBlocked(false);
       setMsg('');
       await api.login(code, pin, fix);
       onDone();
@@ -42,8 +39,6 @@ export function LoginView({ onDone }: { onDone: () => void }) {
         if (err.code === 'bad_login') setMsg(t.badLogin);
         else if (err.code === 'locked') setMsg(t.locked);
         else if (err.code === 'no_pin') setMsg(t.noPin);
-        else if (err.code === 'outside') setMsg(fmt(t.outside, { d: formatDistance(Number(err.data.distance)), r: formatDistance(500) }));
-        else if (err.code === 'no_location') setMsg(t.noLocation);
         else if (err.code === 'offline') setMsg(t.offline);
         else setMsg(t.failed);
       } else setMsg(t.failed);
@@ -95,23 +90,7 @@ export function LoginView({ onDone }: { onDone: () => void }) {
             required
           />
         </label>
-        {locBlocked && (
-          <LocationHelp
-            busy={busy}
-            onRetry={async () => {
-              setBusy(true);
-              try {
-                await getFix();
-                setLocBlocked(false);
-              } catch {
-                // Safari only picks up a changed setting after the page reloads
-                window.location.reload();
-              } finally {
-                setBusy(false);
-              }
-            }}
-          />
-        )}
+        {locBlocked && <p className="login-loc-note">{t.locationOptional}</p>}
         {msg && (
           <motion.p className="login-msg" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} role="status">
             {msg}
