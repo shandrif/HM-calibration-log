@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import type { StoreInfo } from '../../shared/config';
+import { type StoreInfo, tanksFor, MAX_TANKS, isNA } from '../../shared/config';
 import { api } from '../lib/api';
-import { useI18n } from '../lib/i18n';
+import { useI18n, slotLabel } from '../lib/i18n';
+import { Sheet } from './Sheet';
 import { testSound } from '../lib/sound';
-import { IconBell, IconGlobe, IconPin, IconX, IconPlus } from './Icons';
+import { IconBell, IconGlobe, IconPin, IconX, IconPlus, IconMinus } from './Icons';
 
 /** Where web push can work: Chrome/Edge/Samsung/Firefox, and iPhone/iPad only when opened from the Home Screen (iOS 16.4+). */
 function pushEnvironment() {
@@ -37,6 +38,7 @@ export function MoreView({
   geoStatus,
   demo,
   onDemo,
+  onSaveTanks,
   onSaveStaff,
   onSignOut,
 }: {
@@ -46,6 +48,7 @@ export function MoreView({
   geoStatus: string;
   demo: boolean;
   onDemo: (on: boolean) => void;
+  onSaveTanks: (tanks: Record<string, number>, pin: string) => Promise<boolean>;
   onSaveStaff: (names: string[]) => Promise<string[] | null>;
   onSignOut: () => void;
 }) {
@@ -167,6 +170,8 @@ export function MoreView({
         </div>
       </section>
 
+      <TanksCard store={store} onSave={onSaveTanks} />
+
       <section className="card">
         <h2 className="card-title">{t.staff}</h2>
         <ul className="staff-list">
@@ -236,5 +241,90 @@ export function MoreView({
         {store.name} · {store.code}
       </p>
     </div>
+  );
+}
+
+const DRIP_SLOTS = ['hot_drip:ethiopian', 'hot_drip:brazilian', 'iced_drip:ethiopian', 'iced_drip:brazilian'];
+
+/** Drip tanks per item; saving asks for the store PIN. */
+function TanksCard({ store, onSave }: { store: StoreInfo; onSave: (tanks: Record<string, number>, pin: string) => Promise<boolean> }) {
+  const { t } = useI18n();
+  const current = () => Object.fromEntries(DRIP_SLOTS.map((k) => [k, tanksFor(store.tanks, k)]));
+  const [tanks, setTanks] = useState<Record<string, number>>(current);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setTanks(current()), [store.tanks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const slots = DRIP_SLOTS.filter((k) => !isNA(store.na, k));
+  if (!slots.length) return null;
+  const changed = slots.some((k) => tanks[k] !== tanksFor(store.tanks, k));
+  const save = async () => {
+    setBusy(true);
+    const ok = await onSave({ ...store.tanks, ...tanks }, pin);
+    setBusy(false);
+    setPin('');
+    if (ok) setPinOpen(false);
+  };
+  return (
+    <section className="card">
+      <h2 className="card-title">{t.tanksTitle}</h2>
+      <p className="card-text">{t.tanksHint}</p>
+      <div className="tank-settings">
+        {slots.map((k) => {
+          const l = slotLabel(t, k);
+          const n = tanks[k];
+          return (
+            <div className="tank-setting" key={k}>
+              <span>
+                {l.group} · {l.item}
+              </span>
+              <div className="tank-stepper">
+                <button type="button" className="counter-btn" aria-label={`${l.group} ${l.item} −`} disabled={n <= 1} onClick={() => setTanks({ ...tanks, [k]: n - 1 })}>
+                  <IconMinus />
+                </button>
+                <b className="num">{n}</b>
+                <button type="button" className="counter-btn" aria-label={`${l.group} ${l.item} +`} disabled={n >= MAX_TANKS} onClick={() => setTanks({ ...tanks, [k]: n + 1 })}>
+                  <IconPlus />
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {changed && (
+        <div className="setting">
+          <button className="btn btn-ghost" onClick={() => setTanks(current())}>
+            {t.cancel}
+          </button>
+          <button className="btn btn-primary" onClick={() => setPinOpen(true)}>
+            {t.tanksSave}
+          </button>
+        </div>
+      )}
+      <Sheet open={pinOpen} onOpenChange={(o) => !o && (setPinOpen(false), setPin(''))} title={t.pinTitle}>
+        <form
+          className="sheet-body"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (pin.length >= 4) void save();
+          }}
+        >
+          <p className="sheet-text muted">{t.pinHint}</p>
+          <input
+            className="input input-lg num pin-input"
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            value={pin}
+            maxLength={8}
+            onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+            autoFocus
+          />
+          <button className="btn btn-primary btn-lg" disabled={pin.length < 4 || busy}>
+            {t.tanksSave}
+          </button>
+        </form>
+      </Sheet>
+    </section>
   );
 }

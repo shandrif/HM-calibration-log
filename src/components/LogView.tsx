@@ -233,7 +233,7 @@ function LastCalibrations({ store, batches, day, isToday, now }: { store: StoreI
           <span>{t.batch}</span>
           <span>{t.status}</span>
         </div>
-        {slots.flatMap((def) => {
+        {slots.filter((def) => !store.na?.includes(def.slot)).flatMap((def) => {
           const n = tanksFor(store.tanks, def.slot);
           return Array.from({ length: n }, (_, i) => ({ def, tank: i + 1, n }));
         }).map(({ def, tank, n }) => {

@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import { adminApi, type AdminStore, type ChecksResponse } from '../lib/api';
 import { addDays } from '../lib/time';
+import { beanUnused } from '../../shared/config';
 
 type GroupBy = 'store' | 'area_manager' | 'rom' | 'city';
 type Bean = 'ethiopian' | 'brazilian';
@@ -78,9 +79,17 @@ export function ChecksPanel({ stores, today, filterNote }: { stores: AdminStore[
         groups.set(key, g);
       }
       g.stores++;
+      const na: string[] = (() => {
+        try {
+          return JSON.parse(s.na || '[]');
+        } catch {
+          return [];
+        }
+      })();
       for (const bean of BEANS) {
         const st = g.beans[bean];
-        st.expected += perBean;
+        // a store that serves no drip with this bean is not expected to check it
+        if (!beanUnused(na, bean, s.espresso_mode)) st.expected += perBean;
         const r = byKey.get(`${s.id}:${bean}`);
         if (!r) continue;
         add(st, {

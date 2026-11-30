@@ -31,6 +31,10 @@ import {
   CHECKS_SINCE_MS,
   type Down,
   MAX_SERVICE_SHOTS,
+  isNA,
+  beanUnused,
+  isDay,
+  bagExpired,
 } from '../shared/config';
 import { signToken, verifyToken, hashPin, randomId, safeEqual } from './lib/crypto';
 import { checkGeofence, type Fix } from './lib/geo';
@@ -68,6 +72,7 @@ type StoreRow = {
   last_doses: string;
   beans: string;
   tanks: string;
+  na: string;
   active: number;
   fail_count: number;
   locked_until: number;
@@ -98,6 +103,7 @@ function storeInfo(s: StoreRow): StoreInfo {
     geofence: s.lat != null && s.lng != null,
     beans: safeJson(s.beans, {}),
     tanks: safeJson(s.tanks, {}),
+    na: safeJson<string[]>(s.na, []),
   };
 }
 
@@ -160,10 +166,16 @@ function prevDayKey(day: string) {
 }
 
 /** Beans whose check for the current shift is overdue (shift started more than an hour ago, no attempt yet). */
-function overdueBeans(checks: Check[], now: number, tzMin: number): Bean[] {
+/** Beans the store must grind-check: every drip bean it serves (a bean whose items are all N/A is skipped). */
+function checkBeans(store: { na: string; espresso_mode: EspressoMode }): Bean[] {
+  const na = safeJson<string[]>(store.na, []);
+  return GRIND_BEANS.filter((b) => !beanUnused(na, b, store.espresso_mode));
+}
+
+function overdueBeans(checks: Check[], now: number, tzMin: number, beans: Bean[] = GRIND_BEANS): Bean[] {
   const cur = shiftOf(now, tzMin);
   if (now - cur.start < CHECK_GRACE_MS || cur.start < CHECKS_SINCE_MS) return [];
-  return GRIND_BEANS.filter((b) => !checks.some((c) => c.sd === cur.day && c.sh === cur.sh && c.b === b));
+  return beans.filter((b) => !checks.some((c) => c.sd === cur.day && c.sh === cur.sh && c.b === b));
 }
 
 // ---------------------------------------------------------------- machine off periods
@@ -244,7 +256,7 @@ app.get('/api/state', requireStore, async (c) => {
     batches,
     checks,
     downs,
-    due: overdueBeans(checks, now, tz(c.env)),
+    due: overdueBeans(checks, now, tz(c.env), checkBeans(store)),
     vapid: c.env.VAPID_PUBLIC_KEY || '',
   } satisfies StateResponse);
 });
@@ -266,6 +278,10 @@ app.post('/api/batches', requireStore, async (c) => {
     if (!Number.isInteger(tank) || tank < 1 || tank > tanksFor(safeJson(store.tanks, {}), def.slot)) return err(c, 400, 'bad_tank');
   }
   if ((body.w1 !== undefined && !isValidThrown(body.w1)) || (body.w2 !== undefined && !isValidThrown(body.w2))) return err(c, 400, 'bad_thrown');
+  if (isNA(safeJson<string[]>(store.na, []), def.slot)) return err(c, 409, 'not_available');
+  // a bag past its expiry date cannot be used: a new batch has to be entered first
+  const bag = safeJson<Partial<Record<BeanKey, BeanBatch>>>(store.beans, {})[beanOf(def.slot)];
+  if (bagExpired(bag, dayKey(Date.now(), tz(c.env)))) return err(c, 409, 'bag_expired', { exp: bag!.exp });
   const geo = checkGeofence(store, parseFix(body.fix));
   if (!geo.ok) return err(c, 403, geo.reason, { distance: geo.distance });
 
@@ -371,21 +387,65 @@ app.post('/api/batches/:id/shots', requireStore, async (c) => {
 /** Change the current batch (lot) number of one bean for this store. */
 app.put('/api/beans', requireStore, async (c) => {
   const store = c.get('store');
-  const b = await readBody<{ bean?: string; batch?: string; by?: string }>(c);
+  const b = await readBody<{ bean?: string; batch?: string; by?: string; prod?: string; exp?: string }>(c);
   const bean = String(b.bean) as BeanKey;
   if (!BEAN_KEYS.includes(bean)) return err(c, 400, 'bad_bean');
   const batch = normalizeBatch(b.batch);
   if (!batch) return err(c, 400, 'bad_batch');
   const by = String(b.by ?? '').trim().slice(0, 40);
+  // production and expiry date of the bag are required; an already expired bag is refused
+  if (!isDay(b.prod) || !isDay(b.exp)) return err(c, 400, 'bad_dates');
+  const today = dayKey(Date.now(), tz(c.env));
+  if (b.prod > today) return err(c, 400, 'prod_in_future');
+  if (b.exp < b.prod) return err(c, 400, 'exp_before_prod');
+  if (b.exp < today) return err(c, 409, 'bag_expired', { exp: b.exp });
   const beans = safeJson<Partial<Record<BeanKey, BeanBatch>>>(store.beans, {});
   const prev = beans[bean];
   const recent = [prev?.cur, ...(prev?.recent ?? [])].filter((x): x is string => !!x && x !== batch);
-  beans[bean] = { cur: batch, recent: [...new Set(recent)].slice(0, 6), at: Date.now(), by };
+  beans[bean] = { cur: batch, recent: [...new Set(recent)].slice(0, 6), at: Date.now(), by, prod: b.prod, exp: b.exp };
   await c.env.DB.batch([
     c.env.DB.prepare('UPDATE stores SET beans = ?1 WHERE id = ?2').bind(JSON.stringify(beans), store.id),
-    c.env.DB.prepare('INSERT INTO bean_changes (store_id, bean, batch, by, at) VALUES (?1, ?2, ?3, ?4, ?5)').bind(store.id, bean, batch, by, Date.now()),
+    c.env.DB.prepare('INSERT INTO bean_changes (store_id, bean, batch, by, at, prod, exp) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)').bind(store.id, bean, batch, by, Date.now(), b.prod, b.exp),
   ]);
   return c.json({ beans });
+});
+
+/** Store changes its number of drip tanks; the store PIN is required (same lock-out as sign-in). */
+app.put('/api/tanks', requireStore, async (c) => {
+  const store = c.get('store');
+  const b = await readBody<{ tanks?: Record<string, number>; pin?: string }>(c);
+  const now = Date.now();
+  if (store.locked_until > now) return err(c, 429, 'locked', { until: store.locked_until });
+  const hash = await hashPin(String(b.pin ?? '').trim(), store.pin_salt, c.env.SESSION_SECRET);
+  if (!store.pin_hash || !safeEqual(hash, store.pin_hash)) {
+    const fails = store.fail_count + 1;
+    const lock = fails >= 5 ? now + 15 * 60 * 1000 : 0;
+    await c.env.DB.prepare('UPDATE stores SET fail_count = ?1, locked_until = ?2 WHERE id = ?3').bind(lock ? 0 : fails, lock, store.id).run();
+    return err(c, 401, 'bad_pin');
+  }
+  const t = b.tanks;
+  if (!t || typeof t !== 'object') return err(c, 400, 'bad_tanks');
+  for (const [k, v] of Object.entries(t)) if (!/^(hot|iced)_drip:(ethiopian|brazilian)$/.test(k) || !Number.isInteger(v) || v < 1 || v > MAX_TANKS) return err(c, 400, 'bad_tanks');
+  // a tank that still has coffee running cannot be removed
+  const batches = await batchesFor(c.env, store.id, todayAndYesterday(c.env, now));
+  const busy = batches.find((x) => !x.v && x.x > now && x.s.includes('_drip') && (x.k ?? 1) > tanksFor(t, x.s));
+  if (busy) return err(c, 409, 'tank_in_use', { slot: busy.s, tank: busy.k ?? 1 });
+  await c.env.DB.prepare('UPDATE stores SET tanks = ?1, fail_count = 0 WHERE id = ?2').bind(JSON.stringify(t), store.id).run();
+  return c.json({ tanks: t });
+});
+
+/** Mark an item as not served at this store (N/A), or serve it again. */
+app.put('/api/na', requireStore, async (c) => {
+  const store = c.get('store');
+  const b = await readBody<{ slot?: string; na?: boolean }>(c);
+  const def = slotDef(String(b.slot));
+  if (!def) return err(c, 400, 'bad_slot');
+  const cur = new Set(safeJson<string[]>(store.na, []));
+  if (b.na) cur.add(def.slot);
+  else cur.delete(def.slot);
+  const na = [...cur].sort();
+  await c.env.DB.prepare('UPDATE stores SET na = ?1 WHERE id = ?2').bind(JSON.stringify(na), store.id).run();
+  return c.json({ na });
 });
 
 app.put('/api/staff', requireStore, async (c) => {
@@ -562,7 +622,7 @@ app.get('/api/admin/overview', requireAdmin, async (c) => {
   const [stores, stats, usageRow] = await Promise.all([
     c.env.DB.prepare(
       `SELECT id, code, name, name_ar, lat, lng, radius_m, espresso_mode, active, syrve_code, city, region, zone, sub_zone,
-              area_manager, rom, location_type, drive_thru, coord_evidence, opening_date, source, synced_at, tanks,
+              area_manager, rom, location_type, drive_thru, coord_evidence, opening_date, source, synced_at, tanks, na,
               pin_hash != '' AS has_pin
        FROM stores ORDER BY code`,
     ).all(),
@@ -835,7 +895,11 @@ app.get('/api/admin/batches', requireAdmin, async (c) => {
   for (let d = from, guard = 0; d <= to && d <= today && guard < 93; d = nextDay(d), guard++) {
     if (!covered.has(d) && logged.has(d)) for (const row of await aggregateBatchDay(c.env, d)) add(d, row);
   }
-  return c.json({ from, to, rows: [...acc.values()] });
+  // production / expiry date of each batch number (latest entry per bean + batch)
+  const { results: dates } = await c.env.DB.prepare(
+    `SELECT bean, batch, prod, exp FROM bean_changes WHERE prod <> '' GROUP BY bean, batch HAVING at = MAX(at)`,
+  ).all<{ bean: string; batch: string; prod: string; exp: string }>();
+  return c.json({ from, to, rows: [...acc.values()], bags: dates });
 });
 
 app.post('/api/admin/usage/refresh', requireAdmin, async (c) => {
@@ -867,13 +931,16 @@ async function sendCheckReminders(env: Env, scheduled: number) {
   const slot = (minute - cur.start - CHECK_GRACE_MS) / 60000;
   if (slot < 0 || slot >= REMINDER_SPREAD || cur.start < CHECKS_SINCE_MS) return;
   const { results } = await env.DB.prepare(
-    `SELECT DISTINCT p.store_id AS sid FROM push_subs p JOIN stores s ON s.id = p.store_id
-     WHERE s.active = 1 AND p.store_id % ?4 = ?5
-       AND (SELECT COUNT(DISTINCT bean) FROM checks k WHERE k.store_id = p.store_id AND k.sd = ?1 AND k.sh = ?2) < ?3`,
+    `SELECT DISTINCT s.id AS sid, s.na, s.espresso_mode,
+            (SELECT group_concat(DISTINCT bean) FROM checks k WHERE k.store_id = s.id AND k.sd = ?1 AND k.sh = ?2) AS done
+     FROM push_subs p JOIN stores s ON s.id = p.store_id
+     WHERE s.active = 1 AND p.store_id % ?3 = ?4`,
   )
-    .bind(cur.day, cur.sh, GRIND_BEANS.length, REMINDER_SPREAD, slot)
-    .all<{ sid: number }>();
-  await tickleStores(env, results.map((r) => r.sid));
+    .bind(cur.day, cur.sh, REMINDER_SPREAD, slot)
+    .all<{ sid: number; na: string; espresso_mode: EspressoMode; done: string | null }>();
+  // remind only stores that still miss a bean they actually serve
+  const late = results.filter((r) => checkBeans(r).some((b) => !(r.done ?? '').split(',').includes(b)));
+  await tickleStores(env, late.map((r) => r.sid));
 }
 
 async function sendExpiryPushes(env: Env, scheduled: number) {

@@ -130,6 +130,8 @@ export interface BeanBatch {
   recent: string[]; // previously used, newest first
   at: number;
   by: string;
+  prod?: string; // production date of the bag in use (YYYY-MM-DD)
+  exp?: string; // expiry date of the bag in use (YYYY-MM-DD)
 }
 /** Letters, digits and - _ / . — up to 30 characters, stored upper-case. */
 export function normalizeBatch(v: unknown): string | null {
@@ -148,6 +150,7 @@ export interface StoreInfo {
   geofence: boolean;
   beans: Partial<Record<BeanKey, BeanBatch>>;
   tanks: Record<string, number>; // drip slot → number of tanks (missing = DEFAULT_TANKS)
+  na: string[]; // items this store does not serve (shown as N/A)
 }
 
 /** Drip tanks per item when a store has no setting yet (most stores run two). */
@@ -284,3 +287,16 @@ export const MAX_SERVICE_SHOTS = 10; // per tap
 export const serviceTenths = (b: { s1?: number; s2?: number }) => thrownTenths(b.s1 ?? 0, b.s2 ?? 0);
 /** Shots thrown during service in the last window (recalibrate prompt). */
 export const recentShots = (b: { st?: number[] } | undefined, now: number) => (b?.st ?? []).filter((t) => now - t <= SERVICE_PROMPT.windowMs && t <= now).length;
+
+// ---------------------------------------------------------------- not served (N/A) and bag dates
+
+export const isNA = (na: string[] | undefined, slot: string) => !!na?.includes(slot);
+/** Slots that use a bean (espresso bag covers every espresso slot). */
+export const slotsOfBean = (bean: BeanKey, mode: EspressoMode) =>
+  bean === 'espresso' ? (mode === 'single' ? ['espresso'] : ['espresso_hot', 'espresso_cold']) : [`hot_drip:${bean}`, `iced_drip:${bean}`];
+/** A bean is not used at all when every item that uses it is N/A. */
+export const beanUnused = (na: string[] | undefined, bean: BeanKey, mode: EspressoMode) => slotsOfBean(bean, mode).every((sl) => isNA(na, sl));
+
+export const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v + 'T00:00:00Z'));
+/** A bag is expired from the day after its expiry date (store time). */
+export const bagExpired = (b: BeanBatch | undefined, today: string) => !!b?.exp && b.exp < today;

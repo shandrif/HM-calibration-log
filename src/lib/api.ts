@@ -62,7 +62,9 @@ export const api = {
   void: (id: string, day: string) => req('POST', `/api/batches/${id}/void`, { day }),
   discard: (id: string, day: string, ml: number) => req('POST', `/api/batches/${id}/discard`, { day, ml }),
   staff: (names: string[]) => req<{ staff: string[] }>('PUT', '/api/staff', { names }),
-  setBean: (bean: string, batch: string, by: string) => req<{ beans: StoreInfo['beans'] }>('PUT', '/api/beans', { bean, batch, by }),
+  setBean: (bean: string, batch: string, by: string, prod: string, exp: string) => req<{ beans: StoreInfo['beans'] }>('PUT', '/api/beans', { bean, batch, by, prod, exp }),
+  setTanks: (tanks: Record<string, number>, pin: string) => req<{ tanks: Record<string, number> }>('PUT', '/api/tanks', { tanks, pin }),
+  setNA: (slot: string, na: boolean) => req<{ na: string[] }>('PUT', '/api/na', { slot, na }),
   log: (day: string) => req<LogResponse>('GET', `/api/log?day=${day}`),
   saveCheck: (body: { sh: ShiftKey; bean: string; top: number; mid: number; base: number; tds: number; staff: string; fix: Fix }) =>
     req<{ now: number; check: Check }>('POST', '/api/checks', body),
@@ -106,6 +108,7 @@ export interface BatchesResponse {
     first: string;
     last: string;
   }[];
+  bags?: { bean: string; batch: string; prod: string; exp: string }[];
 }
 
 export interface WasteResponse {
@@ -142,6 +145,7 @@ export interface AdminStore {
   synced_at: number;
   has_pin: number;
   tanks: string;
+  na: string;
 }
 export interface AdminOverview {
   now: number;

@@ -288,6 +288,7 @@ function toInfo(s: AdminStore): StoreInfo {
     geofence: s.lat != null,
     beans: {},
     tanks: (() => { try { return JSON.parse(s.tanks || '{}'); } catch { return {}; } })(),
+    na: (() => { try { return JSON.parse(s.na || '[]'); } catch { return []; } })(),
   };
 }
 

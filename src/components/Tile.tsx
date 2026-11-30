@@ -14,6 +14,8 @@ interface Props {
   onDemo?: () => void;
   off?: Down;
   onPower?: () => void;
+  na?: boolean;
+  onNA?: () => void;
   onShot?: () => void;
   busy: boolean;
   onPrimary: () => void;
@@ -21,7 +23,7 @@ interface Props {
   onMenu: () => void;
 }
 
-export const Tile = memo(function Tile({ view, now, alarming, multiTank, onDemo, off, onPower, onShot, busy, onPrimary, onUndo, onMenu }: Props) {
+export const Tile = memo(function Tile({ view, now, alarming, multiTank, onDemo, off, onPower, onShot, na, onNA, busy, onPrimary, onUndo, onMenu }: Props) {
   const { t } = useI18n();
   const { def, current, phase, latest } = view;
   const { item } = slotLabel(t, def.slot);
@@ -51,6 +53,26 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, onDemo,
   const recent = isEspresso && current ? recentShots(current, now) : 0;
   const prompt = recent >= SERVICE_PROMPT.shots && phase !== 'none';
   const cta = isEspresso ? (current ? t.recalibrate : t.calibrate) : view.tanks.some((tk) => tk.current) ? t.newBatch : t.start;
+
+  if (na) {
+    return (
+      <article className="tile" data-phase="na" aria-live="off">
+        <header className="tile-head">
+          <h3 className="tile-name">{item}</h3>
+          <span className="tile-na-chip">{t.na}</span>
+        </header>
+        <div className="tile-na-body">
+          <span className="tile-na-big">{t.na}</span>
+          <span className="tile-caption">{t.naTile}</span>
+        </div>
+        <div className="tile-actions">
+          <button className="btn btn-ghost tile-cta" onClick={onNA}>
+            {t.naUndo}
+          </button>
+        </div>
+      </article>
+    );
+  }
 
   if (off) {
     return (
@@ -91,9 +113,14 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, onDemo,
       {phase !== 'none' && <span className="tile-shine" key={phase + (current?.id ?? '')} aria-hidden />}
       <header className="tile-head">
         <h3 className="tile-name">{item}</h3>
+        {onNA && (
+          <button className="tile-chip-btn tile-na-btn" onClick={onNA} title={t.naTitle.replace('{item}', item)}>
+            {t.na}
+          </button>
+        )}
         {onPower && (
-          <button className="icon-btn tile-power" onClick={onPower} aria-label={t.powerOff} title={t.powerOff}>
-            <IconPower />
+          <button className="tile-chip-btn tile-power" onClick={onPower} aria-label={`${t.cleaning} · ${t.powerOff}`} title={`${t.cleaning} · ${t.powerOff}`}>
+            <IconPower /> <span>{t.cleaning}</span>
           </button>
         )}
         {onDemo && phase !== 'expired' && (

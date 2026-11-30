@@ -31,10 +31,10 @@ export function beanStatus(checks: Check[], bean: Bean, now: number): { status: 
 
 // ---------------------------------------------------------------- board card
 
-export function GrindCard({ checks, now, onStart }: { checks: Check[]; now: number; onStart: (bean: Bean) => void }) {
+export function GrindCard({ checks, now, beans = GRIND_BEANS, onStart }: { checks: Check[]; now: number; beans?: Bean[]; onStart: (bean: Bean) => void }) {
   const { t } = useI18n();
   const cur = shiftOf(now, TZ_OFFSET_MIN);
-  const rows = GRIND_BEANS.map((b) => ({ bean: b, ...beanStatus(checks, b, now) }));
+  const rows = beans.map((b) => ({ bean: b, ...beanStatus(checks, b, now) }));
   const worst: Status = rows.some((r) => r.status === 'overdue')
     ? 'overdue'
     : rows.some((r) => r.status === 'failed')

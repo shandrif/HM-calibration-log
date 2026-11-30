@@ -5324,3 +5324,162 @@ button.batch-tr:hover {
   color: var(--red);
   font-weight: 600;
 }
+
+/* ---------------------------------------------------------------- N/A items, labelled cleaning button */
+.tile-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--tile-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tile-chip-btn svg {
+  width: 14px;
+  height: 14px;
+}
+.tile-head .tile-na-btn {
+  margin-inline-start: auto;
+}
+.tile-head .tile-power {
+  width: auto;
+  margin-inline-start: 6px;
+  opacity: 1;
+}
+.tile-head .tile-na-btn + .tile-power {
+  margin-inline-start: 6px;
+}
+.tile[data-phase='expired'] .tile-chip-btn {
+  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+.tile[data-phase='na'] {
+  --tile-bg: color-mix(in srgb, var(--ink) 5%, var(--surface));
+  background-color: var(--tile-bg);
+  box-shadow: none;
+  opacity: 0.85;
+}
+.tile[data-phase='na'] .tile-name {
+  color: var(--muted);
+}
+.tile-na-chip {
+  margin-inline-start: auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+.tile-na-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 90px;
+}
+.tile-na-big {
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+
+/* bean bags: expiry */
+.bag-row[data-count='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.bag-row[data-count='1'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.bag[data-soon] .bag-meta {
+  color: var(--tan-deep);
+  font-weight: 700;
+}
+.bag[data-expired] {
+  box-shadow:
+    inset 0 0 0 2px var(--red),
+    var(--shadow-sm);
+}
+.bag[data-expired] .bag-meta,
+.bag[data-expired] .bag-code {
+  color: var(--red);
+  font-weight: 700;
+}
+.bag-dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.bag-dates .input {
+  min-height: 48px;
+}
+.bag-date-error {
+  margin: -4px 0 0;
+  color: var(--red);
+  font-size: 14px;
+  font-weight: 600;
+}
+.bag-expired-note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--red) 12%, var(--surface));
+  color: var(--red);
+  font-size: 14px;
+}
+.bag-expired-note b {
+  font-size: 16px;
+}
+.pin-input {
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+/* narrow tiles (phones, portrait iPad): the item name always shows; chips shrink to icons */
+.tile-head .tile-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tile-head > :not(.tile-name) {
+  flex: none;
+}
+@media (max-width: 760px), (min-width: 700px) and (orientation: portrait) {
+  .tile-power span {
+    display: none;
+  }
+  .tile-chip-btn {
+    padding: 0 8px;
+  }
+  .tile-head .tile-power,
+  .tile-head .tile-na-btn + .tile-power {
+    margin-inline-start: 4px;
+  }
+}
+@media (max-width: 560px) {
+  .tile-head {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .tile-head .tile-name {
+    flex-basis: 100%;
+  }
+  .tile-head .tile-na-btn {
+    margin-inline-start: 0;
+  }
+}

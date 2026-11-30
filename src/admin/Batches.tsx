@@ -76,6 +76,8 @@ export function BatchesPanel({ stores, today }: { stores: AdminStore[]; today: s
   }, [range, today]);
 
   const storeById = useMemo(() => new Map(stores.map((s) => [s.id, s])), [stores]);
+  // production / expiry date per bean + batch number (entered when the bag was opened)
+  const bagDates = useMemo(() => new Map((data?.bags ?? []).map((b) => [`${b.bean}|${b.batch}`, b])), [data]);
 
   const batches = useMemo(() => {
     if (!data) return [];
@@ -203,8 +205,12 @@ export function BatchesPanel({ stores, today }: { stores: AdminStore[]; today: s
             { header: 'Dose 2 range', key: 'r2', width: 14 },
             { header: 'First day', key: 'first', width: 12 },
             { header: 'Last day', key: 'last', width: 12 },
+            { header: 'Production date', key: 'prod', width: 14 },
+            { header: 'Expiry date', key: 'exp', width: 12 },
           ],
           rows: batches.map((a) => ({
+            prod: bagDates.get(a.key)?.prod ?? '',
+            exp: bagDates.get(a.key)?.exp ?? '',
             bn: a.bn, bean: BEAN_LABEL[a.bean], stores: a.stores.size, logs: a.logs, g: grams(a), per: a.logs ? grams(a) / a.logs : 0,
             discards: a.bean === 'espresso' ? null : a.discards, w1: a.bean === 'espresso' ? a.w1 : null, w2: a.bean === 'espresso' ? a.w2 : null,
             s1: a.bean === 'espresso' ? a.s1 : null, s2: a.bean === 'espresso' ? a.s2 : null,
@@ -299,6 +305,9 @@ export function BatchesPanel({ stores, today }: { stores: AdminStore[]; today: s
                 <b className="num">#{a.bn}</b>
                 <small>
                   <i className={a.bean === 'espresso' ? 'dot-esp' : a.bean === 'ethiopian' ? 'dot-eth' : 'dot-bra'} /> {BEAN_LABEL[a.bean]}
+                  {bagDates.get(a.key) && (
+                    <span className="num"> · prod {bagDates.get(a.key)!.prod} · exp {bagDates.get(a.key)!.exp}</span>
+                  )}
                 </small>
               </span>
               <span>{a.stores.size}</span>

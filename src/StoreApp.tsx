@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import { type Batch, type Check, type Bean, type Down, openDown, wasOff, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, dripTenths, tanksFor } from '../shared/config';
+import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, dripTenths, tanksFor } from '../shared/config';
 import { api, ApiError } from './lib/api';
 import { useI18n, fmt, slotLabel } from './lib/i18n';
-import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration } from './lib/time';
+import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration, addDays, formatDay } from './lib/time';
 import { useGeo, formatDistance } from './lib/geo';
 import { useWakeLock } from './lib/wakelock';
 import { unlockAudio, startAlarm, stopAlarm, chime, onSoundBlocked, resumeAlarmIfNeeded } from './lib/sound';
@@ -249,10 +249,10 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
         v.tanks
           // a machine that is off (or was off when the batch ran out) stays silent
           .filter((tk) => tk.phase === 'expired' && tk.current && !acks.has(tk.current.id) && now - tk.current.x < 6 * 3600 * 1000)
-          .filter((tk) => !openDown(downs, v.def.slot) && !wasOff(downs, v.def.slot, tk.current!.x))
+          .filter((tk) => !openDown(downs, v.def.slot) && !wasOff(downs, v.def.slot, tk.current!.x) && !isNA(store.na, v.def.slot))
           .map((tk) => ({ v, tk })),
       ),
-    [views, acks, now, downs],
+    [views, acks, now, downs, store.na],
   );
   // Sound needs a tap before browsers allow it: unlock on every tap anywhere (sign-in, gate, tiles…).
   useEffect(() => {
@@ -308,6 +308,11 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
       if (e.code === 'outside') return toast.error(fmt(t.outside, { d: formatDistance(Number(e.data.distance)), r: formatDistance(500) }));
       if (e.code === 'no_location') return toast.error(geo.status === 'denied' ? t.locationDenied : t.noLocation);
       if (e.code === 'offline') return toast.error(t.offline);
+      if (e.code === 'not_available') return toast.error(t.notAvailable);
+      if (e.code === 'bag_expired') return toast.error(t.alreadyExpired);
+      if (e.code === 'exp_before_prod') return toast.error(t.expBeforeProd);
+      if (e.code === 'prod_in_future') return toast.error(t.prodFuture);
+      if (e.code === 'bad_dates') return toast.error(t.badDates);
     }
     toast.error(t.failed);
   };
@@ -345,6 +350,19 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
       handleError(e);
     } finally {
       setBusySlot(null);
+    }
+  };
+
+  // ---------------------------------------------------------------- items not served here (N/A)
+  const [naSheet, setNaSheet] = useState<null | { view: SlotView }>(null);
+  const setNA = async (slot: string, na: boolean) => {
+    setNaSheet(null);
+    try {
+      const r = await api.setNA(slot, na);
+      setStore({ ...store, na: r.na });
+      haptic(12);
+    } catch (e) {
+      handleError(e);
     }
   };
 
@@ -433,16 +451,19 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
   };
 
   // ---------------------------------------------------------------- bean batches
-  const [beanSheet, setBeanSheet] = useState<null | { bean: BeanKey; then?: () => void }>(null);
+  const [beanSheet, setBeanSheet] = useState<null | { bean: BeanKey; then?: () => void; expired?: boolean }>(null);
   const [skippedBeans, setSkippedBeans] = useState<Set<BeanKey>>(new Set());
   /** First log of a bean with no batch number: ask once (can be skipped for this visit). */
+  /** Before logging: an expired bag blocks until a new one is entered; a bag without batch or dates is asked for once. */
   const ensureBatch = (bean: BeanKey, cont: () => void) => {
-    if (store.beans?.[bean]?.cur || skippedBeans.has(bean)) cont();
+    const bag = store.beans?.[bean];
+    if (bagExpired(bag, dayKey(nowMs()))) return setBeanSheet({ bean, then: cont, expired: true });
+    if ((bag?.cur && bag.exp) || skippedBeans.has(bean)) cont();
     else setBeanSheet({ bean, then: cont });
   };
-  const saveBean = async (bean: BeanKey, batch: string) => {
+  const saveBean = async (bean: BeanKey, batch: string, prod: string, exp: string) => {
     try {
-      const r = await api.setBean(bean, batch, lastBy || onShift[0] || '');
+      const r = await api.setBean(bean, batch, lastBy || onShift[0] || '', prod, exp);
       setStore({ ...store, beans: r.beans });
       toast.success(`${t[bean === 'espresso' ? 'espresso' : bean]} · ${t.batch} ${batch}`);
       return true;
@@ -568,8 +589,20 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
           >
             {tab === 'board' && (
               <>
-              <BeanStrip beans={store.beans ?? {}} onPick={(bean) => setBeanSheet({ bean })} />
-              <GrindCard checks={checks} now={now} onStart={(bean) => setGrindSheet({ bean })} />
+              <BeanStrip
+                beans={store.beans ?? {}}
+                hidden={BEAN_KEYS.filter((b) => beanUnused(store.na, b, store.espresso_mode))}
+                today={dayKey(now)}
+                onPick={(bean) => setBeanSheet({ bean, expired: bagExpired(store.beans?.[bean], dayKey(now)) })}
+              />
+              {GRIND_BEANS.some((b) => !beanUnused(store.na, b, store.espresso_mode)) && (
+                <GrindCard
+                  checks={checks}
+                  now={now}
+                  beans={GRIND_BEANS.filter((b) => !beanUnused(store.na, b, store.espresso_mode))}
+                  onStart={(bean) => setGrindSheet({ bean })}
+                />
+              )}
               <div className="board">
                 {groups.map((g, gi) => {
                   const vs = views.filter((v) => v.def.group === g.key);
@@ -596,6 +629,8 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
                             multiTank={multiTank(v)}
                             onDemo={demo && !openDown(downs, v.def.slot) ? () => demoExpire(v) : undefined}
                             off={openDown(downs, v.def.slot)}
+                            na={isNA(store.na, v.def.slot)}
+                            onNA={() => (isNA(store.na, v.def.slot) ? void setNA(v.def.slot, false) : setNaSheet({ view: v }))}
                             onShot={v.def.kind === 'espresso' ? () => v.current && setShotSheet({ view: v, batch: v.current, d1: 0, d2: 0 }) : undefined}
                             onPower={() => onPower(v)}
                             busy={busySlot === v.def.slot}
@@ -625,6 +660,21 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
                 geoStatus={geo.status}
                 demo={demo}
                 onDemo={setDemo}
+                onSaveTanks={async (tanks, pin) => {
+                  try {
+                    const r = await api.setTanks(tanks, pin);
+                    setStore({ ...store, tanks: r.tanks });
+                    toast.success(t.tanksSaved);
+                    return true;
+                  } catch (e) {
+                    if (e instanceof ApiError && e.code === 'bad_pin') toast.error(t.badPin);
+                    else if (e instanceof ApiError && e.code === 'locked') toast.error(t.pinLocked);
+                    else if (e instanceof ApiError && e.code === 'tank_in_use')
+                      toast.error(fmt(t.tankInUse, { item: itemName(String(e.data.slot)), n: Number(e.data.tank) }));
+                    else handleError(e);
+                    return false;
+                  }
+                }}
               />
             )}
           </motion.div>
@@ -772,10 +822,10 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
           setBeanSheet(null);
           then?.();
         }}
-        onSave={async (batch) => {
+        onSave={async (batch, prod, exp) => {
           if (!beanSheet) return;
           const { bean, then } = beanSheet;
-          if (await saveBean(bean, batch)) {
+          if (await saveBean(bean, batch, prod, exp)) {
             setBeanSheet(null);
             then?.();
           }
@@ -809,6 +859,22 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
         onClose={() => setGrindSheet(null)}
         onSave={saveCheck}
       />
+
+      <Sheet open={!!naSheet} onOpenChange={(o) => !o && setNaSheet(null)} title={naSheet ? fmt(t.naTitle, { item: itemName(naSheet.view.def.slot) }) : ''}>
+        {naSheet && (
+          <div className="sheet-body">
+            <p className="sheet-text">{t.naText}</p>
+            <div className="sheet-actions">
+              <button className="btn btn-ghost btn-lg" onClick={() => setNaSheet(null)}>
+                {t.cancel}
+              </button>
+              <button className="btn btn-primary btn-lg" onClick={() => void setNA(naSheet.view.def.slot, true)}>
+                {t.naConfirm}
+              </button>
+            </div>
+          </div>
+        )}
+      </Sheet>
 
       <Sheet open={!!shotSheet} onOpenChange={(o) => !o && setShotSheet(null)} title={shotSheet ? `${t.shotsTitle} · ${slotLabel(t, shotSheet.view.def.slot).item}` : ''}>
         {shotSheet && (
@@ -947,15 +1013,27 @@ function BeanIcon() {
 }
 
 /** Bag-label cards: bean, current batch code, and when / by whom the bag was opened. */
-function BeanStrip({ beans, onPick }: { beans: StoreInfo['beans']; onPick: (b: BeanKey) => void }) {
-  const { t } = useI18n();
+function BeanStrip({ beans, hidden, today, onPick }: { beans: StoreInfo['beans']; hidden: BeanKey[]; today: string; onPick: (b: BeanKey) => void }) {
+  const { t, lang } = useI18n();
+  const shown = BEAN_KEYS.filter((b) => !hidden.includes(b));
+  if (!shown.length) return null;
   return (
-    <div className="bag-row" role="group" aria-label={t.batches}>
-      {BEAN_KEYS.map((b) => {
+    <div className="bag-row" role="group" aria-label={t.batches} data-count={shown.length}>
+      {shown.map((b) => {
         const info = beans?.[b];
         const cur = info?.cur;
+        const expired = bagExpired(info, today);
+        const soon = !expired && !!info?.exp && info.exp <= addDays(today, 7);
         return (
-          <button key={b} className="bag" data-bean={b} data-missing={!cur || undefined} onClick={() => onPick(b)}>
+          <button
+            key={b}
+            className="bag"
+            data-bean={b}
+            data-missing={!cur || (!!cur && !info?.exp) || undefined}
+            data-expired={expired || undefined}
+            data-soon={soon || undefined}
+            onClick={() => onPick(b)}
+          >
             <span className="bag-top">
               <span className="bag-icon">
                 <BeanIcon />
@@ -967,7 +1045,13 @@ function BeanStrip({ beans, onPick }: { beans: StoreInfo['beans']; onPick: (b: B
             <span className="bag-code num" dir="ltr">
               {cur ?? `${t.addBatch} +`}
             </span>
-            <span className="bag-meta num">{cur ? [clock(info!.at), info!.by].filter(Boolean).join(' · ') : t.tapToAdd}</span>
+            <span className="bag-meta num">
+              {!cur
+                ? t.tapToAdd
+                : info?.exp
+                  ? `${expired ? t.bagExpiredTitle : t.expShort} ${formatDay(info.exp, lang)}`
+                  : t.bagDatesMissing}
+            </span>
           </button>
         );
       })}
@@ -982,51 +1066,68 @@ function BeanSheet({
   onSave,
   onSkip,
 }: {
-  state: null | { bean: BeanKey; then?: () => void };
-  current?: { cur: string; recent: string[]; at: number; by: string };
+  state: null | { bean: BeanKey; then?: () => void; expired?: boolean };
+  current?: BeanBatch;
   onClose: () => void;
-  onSave: (batch: string) => Promise<void>;
+  onSave: (batch: string, prod: string, exp: string) => Promise<void>;
   onSkip: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [value, setValue] = useState('');
+  const [prod, setProd] = useState('');
+  const [exp, setExp] = useState('');
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    if (state) setValue('');
+    if (!state) return;
+    // a bag without dates yet: keep its batch number and just ask for the dates
+    const keep = current?.cur && !current.exp && !state.expired;
+    setValue(keep ? current!.cur : '');
+    setProd('');
+    setExp('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
   if (!state) return <Sheet open={false} onOpenChange={() => {}} title="">{null}</Sheet>;
   const name = t[state.bean === 'espresso' ? 'espresso' : state.bean];
   const valid = normalizeBatch(value);
-  const submit = async (v: string) => {
+  const today = dayKey(nowMs());
+  const dateError = !prod || !exp ? '' : prod > today ? t.prodFuture : exp < prod ? t.expBeforeProd : exp < today ? t.alreadyExpired : '';
+  const ok = !!valid && !!prod && !!exp && !dateError;
+  const submit = async () => {
+    if (!ok) return;
     setSaving(true);
-    await onSave(v);
+    await onSave(valid!, prod, exp);
     setSaving(false);
   };
   return (
-    <Sheet open onOpenChange={(o) => !o && onClose()} title={`${name} · ${t.batchNumber}`}>
+    <Sheet open onOpenChange={(o) => !o && !state.expired && onClose()} title={`${name} · ${t.batchNumber}`} dismissible={!state.expired}>
       <form
         className="sheet-body"
         onSubmit={(e) => {
           e.preventDefault();
-          if (valid) void submit(valid);
+          void submit();
         }}
       >
-        {state.then && !current?.cur && <p className="sheet-text muted">{t.batchFirstTime}</p>}
-        {current?.cur && (
+        {state.expired && current?.exp && (
+          <div className="bag-expired-note">
+            <b>{t.bagExpiredTitle}</b>
+            <span>{fmt(t.bagExpiredText, { batch: current.cur, date: formatDay(current.exp, lang) })}</span>
+          </div>
+        )}
+        {!state.expired && state.then && !current?.cur && <p className="sheet-text muted">{t.batchFirstTime}</p>}
+        {!state.expired && current?.cur && (
           <div className="batch-current">
             <span className="muted small">{t.batchInUse}</span>
             <span className="batch-current-value num" dir="ltr">
               #{current.cur}
             </span>
-            {current.by && (
-              <span className="muted small">
-                {current.by} · {clock(current.at)}
-              </span>
-            )}
+            <span className="muted small">
+              {current.exp ? `${t.expShort} ${formatDay(current.exp, lang)}` : t.bagDatesMissing}
+              {current.by ? ` · ${current.by}` : ''}
+            </span>
           </div>
         )}
         <label className="field">
-          <span>{current?.cur ? t.newBagBatch : t.batchNumber}</span>
+          <span>{current?.cur && !(current && !current.exp && value === current.cur) ? t.newBagBatch : t.batchNumber}</span>
           <input
             className="input input-lg num"
             dir="ltr"
@@ -1037,7 +1138,7 @@ function BeanSheet({
             autoComplete="off"
             autoCorrect="off"
             spellCheck={false}
-            enterKeyHint="done"
+            enterKeyHint="next"
             maxLength={30}
           />
         </label>
@@ -1046,19 +1147,35 @@ function BeanSheet({
             <span className="muted small">{t.recentBatches}</span>
             <div className="by-chips">
               {current.recent.map((r) => (
-                <button type="button" key={r} className="chip num" dir="ltr" onClick={() => void submit(r)}>
+                <button type="button" key={r} className="chip num" dir="ltr" onClick={() => setValue(r)}>
                   #{r}
                 </button>
               ))}
             </div>
           </div>
         )}
-        <button className="btn btn-primary btn-lg" disabled={!valid || saving}>
+        <div className="bag-dates">
+          <label className="field">
+            <span>{t.prodDate}</span>
+            <input className="input num" type="date" value={prod} max={today} onChange={(e) => setProd(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>{t.expDate}</span>
+            <input className="input num" type="date" value={exp} min={prod || today} onChange={(e) => setExp(e.target.value)} />
+          </label>
+        </div>
+        {dateError && <p className="bag-date-error">{dateError}</p>}
+        <button className="btn btn-primary btn-lg" disabled={!ok || saving}>
           {t.saveBatch}
         </button>
-        {state.then && (
+        {state.then && !state.expired && (
           <button type="button" className="btn btn-ghost" onClick={onSkip}>
             {t.skipForNow}
+          </button>
+        )}
+        {state.expired && (
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            {t.cancel}
           </button>
         )}
       </form>
