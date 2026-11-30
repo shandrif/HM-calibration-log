@@ -5511,3 +5511,14 @@ button.batch-tr:hover {
 .store-loc .muted {
   font-weight: 500;
 }
+/* portrait tablets: never squeeze a station below its content (tiles overlapped); the board scrolls instead */
+@media (min-width: 700px) and (orientation: portrait) {
+  .board > .station {
+    flex: 0 0 auto;
+    min-height: min-content;
+  }
+  .board > .station .tiles {
+    flex: 0 0 auto;
+    grid-auto-rows: auto;
+  }
+}
