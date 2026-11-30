@@ -1,8 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { motion } from 'motion/react';
 import { api, ApiError } from '../lib/api';
-import { getFix } from '../lib/geo';
-import { locationBlocked } from './LocationHelp';
 import { useI18n } from '../lib/i18n';
 import { Logo } from './Logo';
 
@@ -12,27 +10,16 @@ export function LoginView({ onDone }: { onDone: () => void }) {
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  const [locBlocked, setLocBlocked] = useState(false);
-
-  // If the browser already blocks location for this site, show the fix straight away.
-  useEffect(() => {
-    void locationBlocked().then((b) => b && setLocBlocked(true));
-  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // make sure this screen is the latest version before signing in
+    await (window as unknown as { hmCheckForUpdate?: () => Promise<void> }).hmCheckForUpdate?.();
     setBusy(true);
-    setMsg(t.locating);
+    setMsg('');
     try {
-      // location is optional: shared if the device allows it, otherwise sign in without it
-      let fix;
-      try {
-        fix = await getFix(8000);
-      } catch {
-        fix = undefined;
-      }
       setMsg('');
-      await api.login(code, pin, fix);
+      await api.login(code, pin, undefined);
       onDone();
     } catch (err) {
       if (err instanceof ApiError) {
@@ -90,14 +77,13 @@ export function LoginView({ onDone }: { onDone: () => void }) {
             required
           />
         </label>
-        {locBlocked && <p className="login-loc-note">{t.locationOptional}</p>}
         {msg && (
           <motion.p className="login-msg" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} role="status">
             {msg}
           </motion.p>
         )}
         <button className="btn btn-primary btn-lg" disabled={busy || !code || pin.length < 4}>
-          {busy ? t.locating : t.signIn}
+          {t.signIn}
         </button>
       </motion.form>
     </div>

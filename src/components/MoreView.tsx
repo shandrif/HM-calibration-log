@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import { useI18n, slotLabel } from '../lib/i18n';
 import { Sheet } from './Sheet';
 import { testSound } from '../lib/sound';
-import { IconBell, IconGlobe, IconPin, IconX, IconPlus, IconMinus } from './Icons';
+import { IconBell, IconGlobe, IconX, IconPlus, IconMinus } from './Icons';
 
 /** Where web push can work: Chrome/Edge/Samsung/Firefox, and iPhone/iPad only when opened from the Home Screen (iOS 16.4+). */
 function pushEnvironment() {
@@ -209,16 +209,6 @@ export function MoreView({
             <button data-active={lang === 'ar' || undefined} onClick={() => setLang('ar')}>العربية</button>
           </div>
         </div>
-        {store.geofence && (
-          <div className="setting">
-            <span>
-              <IconPin /> GPS
-            </span>
-            <span className="status-chip" data-on={geoStatus === 'watching' || undefined}>
-              {geoStatus === 'watching' ? '●' : geoStatus === 'denied' ? t.locationDenied : '○'}
-            </span>
-          </div>
-        )}
         <div className="setting">
           <span>
             {t.demoMode}

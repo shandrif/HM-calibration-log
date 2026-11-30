@@ -196,11 +196,9 @@ export function Admin() {
                         {s.rom && <span>ROM: {titleCase(s.rom)}</span>}
                       </div>
                     )}
-                    <LocationLine s={s} st={st} now={data.now} />
                     <div className="store-meta">
                       <span>{st?.logs ?? 0} logs</span>
                       <span>{formatGrams(dripTenths(st?.discarded_ml ?? 0))} drip discarded</span>
-                      <span title={s.coord_evidence}>{s.lat != null ? `GPS ${s.radius_m} m${s.coord_evidence && s.coord_evidence !== 'Confirmed' ? ' (unconfirmed)' : ''}` : 'No GPS lock'}</span>
                       <span>{s.espresso_mode === 'single' ? '1 espresso' : 'Hot + cold'}</span>
                     </div>
                     <div className="btn-row">
@@ -581,32 +579,3 @@ function StoreEditor({ value, onClose, onSaved }: { value: Partial<AdminStore> |
   );
 }
 
-const fmtM = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
-
-/** Location is never required: show what the last sign-in and today's logs shared. */
-function LocationLine({ s, st, now }: { s: AdminStore; st?: AdminOverview['stats'][number]; now: number }) {
-  const ago = s.login_at ? now - s.login_at : null;
-  const when = ago == null ? '' : ago < 60000 ? 'just now' : `${shortDuration(ago, 'min')} ago`;
-  const login =
-    !s.login_at
-      ? { tone: 'muted', text: 'Not signed in since location became optional' }
-      : s.login_loc === 'in'
-        ? { tone: 'ok', text: `📍 Location shared · in store (${fmtM(s.login_dist ?? 0)}) · sign-in ${when}` }
-        : s.login_loc === 'out'
-          ? { tone: 'warn', text: `⚠️ Location shared · ${fmtM(s.login_dist ?? 0)} from store · sign-in ${when}` }
-          : s.login_loc === 'nostore'
-            ? { tone: 'muted', text: `Store has no location set · sign-in ${when}` }
-            : { tone: 'bad', text: `🚫 No location shared · sign-in ${when}` };
-  const logs = st?.logs ?? 0;
-  return (
-    <div className="store-loc" data-tone={login.tone}>
-      <span>{login.text}</span>
-      {logs > 0 && s.lat != null && (
-        <span className="muted">
-          Today: {st?.located ?? 0}/{logs} logs with location{st?.away ? ` · ${st.away} away from store` : ''}
-          {st?.unlocated ? ` · ${st.unlocated} without` : ''}
-        </span>
-      )}
-    </div>
-  );
-}

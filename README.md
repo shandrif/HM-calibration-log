@@ -78,12 +78,12 @@ service (18.8 g / 25.8 g per shot). Three or more within 30 minutes turn the til
 The Log, PDF, admin Bean waste and Batches reports and the Excel exports split espresso waste into calibration
 and service.
 
-## Location (optional)
+## Location
 
-Location is collected but never required: sign-in and every action work with location allowed, denied or far
-away. When the device shares a location, the distance from the store is saved with each log (`m`), logs without one
-are flagged (`nl`), and each store remembers its last sign-in's result (`login_loc`: in / out / none). Admin store
-cards show it ("📍 in store", "⚠️ 24 km from store", "🚫 no location shared") with today's logs with/without location.
+Location is not used: the app never asks the device for it and nothing is blocked. (Store coordinates and the
+optional server-side recording from an earlier version remain in the database but are not shown.) The app checks
+for a newer published version whenever it comes back to the screen, before sign-in and every 10 minutes, and
+reloads into it, so iPads left open do not keep running an old build.
 
 ## Machine off (cleaning)
 

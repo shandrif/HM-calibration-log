@@ -5,7 +5,6 @@ import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown,
 import { api, ApiError } from './lib/api';
 import { useI18n, fmt, slotLabel } from './lib/i18n';
 import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration, addDays, formatDay } from './lib/time';
-import { useGeo, formatDistance } from './lib/geo';
 import { useWakeLock } from './lib/wakelock';
 import { unlockAudio, startAlarm, stopAlarm, chime, onSoundBlocked, resumeAlarmIfNeeded } from './lib/sound';
 import { haptic } from './lib/haptics';
@@ -177,7 +176,8 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
     setTab(k);
   };
   const now = useNow();
-  const geo = useGeo(gated && store.geofence);
+  // location is not used: nothing is asked of the device
+  const geo = { fix: { current: undefined }, status: 'off' as const };
   const awake = useWakeLock(gated);
   // Several people can be on shift; each log records who actually did it.
   const [shift, setShiftState] = useState<string[]>(() => {
@@ -305,8 +305,6 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
   const handleError = (e: unknown) => {
     if (onAuthError(e)) return;
     if (e instanceof ApiError) {
-      if (e.code === 'outside') return toast.error(fmt(t.outside, { d: formatDistance(Number(e.data.distance)), r: formatDistance(500) }));
-      if (e.code === 'no_location') return toast.error(geo.status === 'denied' ? t.locationDenied : t.noLocation);
       if (e.code === 'offline') return toast.error(t.offline);
       if (e.code === 'not_available') return toast.error(t.notAvailable);
       if (e.code === 'bag_expired') return toast.error(t.alreadyExpired);
