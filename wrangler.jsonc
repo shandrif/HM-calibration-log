@@ -3,7 +3,8 @@
   "name": "hm-calibration",
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
-  "observability": { "enabled": false },
+  // request logs (free plan: 200k/day) so slow requests can be found by path and CPU time
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
   // Static files are served by Cloudflare directly and do NOT count as Worker requests.
   "assets": {
     "directory": "./dist",
