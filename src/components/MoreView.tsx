@@ -36,8 +36,6 @@ export function MoreView({
   vapid,
   awake,
   geoStatus,
-  demo,
-  onDemo,
   onSaveTanks,
   onSaveStaff,
   onSignOut,
@@ -46,8 +44,6 @@ export function MoreView({
   vapid: string;
   awake: boolean;
   geoStatus: string;
-  demo: boolean;
-  onDemo: (on: boolean) => void;
   onSaveTanks: (tanks: Record<string, number>, pin: string) => Promise<boolean>;
   onSaveStaff: (names: string[]) => Promise<string[] | null>;
   onSignOut: () => void;
@@ -208,15 +204,6 @@ export function MoreView({
             <button data-active={lang === 'en' || undefined} onClick={() => setLang('en')}>English</button>
             <button data-active={lang === 'ar' || undefined} onClick={() => setLang('ar')}>العربية</button>
           </div>
-        </div>
-        <div className="setting">
-          <span>
-            {t.demoMode}
-            <small className="muted small" style={{ display: 'block' }}>{t.demoModeHint}</small>
-          </span>
-          <button className="switch" role="switch" aria-checked={demo} onClick={() => onDemo(!demo)}>
-            <span className="switch-thumb" />
-          </button>
         </div>
         <div className="setting">
           <span>{t.install}</span>

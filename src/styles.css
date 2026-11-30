@@ -5081,23 +5081,6 @@ button.batch-tr:hover {
     font-size: 19px;
   }
 }
-.tile-demo {
-  margin-inline-start: auto;
-  margin-inline-end: 8px;
-  padding: 5px 11px;
-  border-radius: 999px;
-  border: 1.5px dashed color-mix(in srgb, var(--tan-deep) 70%, transparent);
-  background: color-mix(in srgb, var(--tan) 22%, transparent);
-  color: var(--tan-deep);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.tile-demo:active {
-  transform: scale(0.96);
-}
 
 /* grind checks by bean: one store = name + one line per bean */
 .ca-group {
@@ -5179,9 +5162,6 @@ button.batch-tr:hover {
 .tile-power svg {
   width: 17px;
   height: 17px;
-}
-.tile-head .tile-power + .tile-demo {
-  margin-inline-start: 0;
 }
 .tile[data-phase='off'] {
   --tile-bg: color-mix(in srgb, var(--ink) 7%, var(--surface));

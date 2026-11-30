@@ -11,7 +11,6 @@ interface Props {
   now: number;
   alarming: boolean;
   multiTank?: boolean;
-  onDemo?: () => void;
   off?: Down;
   onPower?: () => void;
   na?: boolean;
@@ -23,7 +22,7 @@ interface Props {
   onMenu: () => void;
 }
 
-export const Tile = memo(function Tile({ view, now, alarming, multiTank, onDemo, off, onPower, onShot, na, onNA, busy, onPrimary, onUndo, onMenu }: Props) {
+export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, onPower, onShot, na, onNA, busy, onPrimary, onUndo, onMenu }: Props) {
   const { t } = useI18n();
   const { def, current, phase, latest } = view;
   const { item } = slotLabel(t, def.slot);
@@ -121,11 +120,6 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, onDemo,
         {onPower && (
           <button className="tile-chip-btn tile-power" onClick={onPower} aria-label={`${t.cleaning} · ${t.powerOff}`} title={`${t.cleaning} · ${t.powerOff}`}>
             <IconPower /> <span>{t.cleaning}</span>
-          </button>
-        )}
-        {onDemo && phase !== 'expired' && (
-          <button className="tile-demo" onClick={onDemo}>
-            ⚡ {t.demoTest}
           </button>
         )}
         {canUndo ? (
