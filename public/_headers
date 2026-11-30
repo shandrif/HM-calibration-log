@@ -1,0 +1,3 @@
+# Tell browsers to always use https for this site (after one https visit, http:// is upgraded automatically)
+/*
+  Strict-Transport-Security: max-age=31536000

@@ -116,7 +116,11 @@ function safeJson<T>(s: string | null | undefined, fallback: T): T {
 }
 
 function cookieOpts(c: Context) {
-  const secure = new URL(c.req.url).protocol === 'https:';
+  // Secure only when the visitor really used https (Cloudflare may hand the Worker an https URL for an http visit,
+  // and Safari drops a Secure cookie set on an http page, which looks like "sign-in does nothing").
+  const visitor = c.req.header('cf-visitor');
+  const scheme = visitor ? (safeJson<{ scheme?: string }>(visitor, {}).scheme ?? '') : new URL(c.req.url).protocol.replace(':', '');
+  const secure = scheme === 'https';
   return { httpOnly: true, secure, sameSite: 'Lax' as const, path: '/', maxAge: COOKIE_MAX_AGE };
 }
 
