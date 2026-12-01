@@ -5403,7 +5403,73 @@ button.batch-tr:hover {
   gap: 10px;
 }
 .bag-dates .input {
-  min-height: 48px;
+  min-height: 52px;
+}
+/* custom date fields: identical on every phone, tablet and browser (no native date control) */
+.date-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: start;
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.date-btn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.date-btn[data-empty] > span {
+  color: var(--muted);
+  font-weight: 500;
+}
+.date-btn > svg {
+  flex: none;
+  color: var(--muted);
+}
+.date-btn[data-active] {
+  border-color: var(--teal-deep);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--teal) 30%, transparent);
+}
+.datepanel {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  border: 1px solid var(--line);
+}
+.datepanel-head {
+  display: grid;
+  grid-template-columns: 40px 40px 1fr 40px 40px;
+  align-items: center;
+}
+.datepanel-title {
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.datepanel .icon-btn:disabled {
+  opacity: 0.3;
+}
+.dp-double {
+  display: inline-flex;
+  align-items: center;
+}
+.dp-double > svg + svg {
+  margin-inline-start: -14px;
+}
+.datepanel .cal-day {
+  max-height: 46px;
+  font-size: 15px;
 }
 .bag-date-error {
   margin: -4px 0 0;

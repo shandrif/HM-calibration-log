@@ -12,6 +12,7 @@ import { slotView, loadAcks, saveAcks, ls, lsSet, tankOf, type SlotView, type Ta
 import { Tile } from './components/Tile';
 import { Grams } from './components/Grams';
 import { Sheet } from './components/Sheet';
+import { DatePanel } from './components/DatePanel';
 import { DoseStepper } from './components/DoseStepper';
 import { Logo } from './components/Logo';
 import { IconBoard, IconLog, IconMore, IconBell, IconPlus, IconUser, IconMinus, IconChevron } from './components/Icons';
@@ -1077,6 +1078,11 @@ function BeanStrip({ beans, hidden, today, onPick }: { beans: StoreInfo['beans']
   );
 }
 
+/** "12 Nov 2026" in the store's language. */
+function bagDay(day: string, lang: 'en' | 'ar') {
+  return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(day + 'T12:00:00Z'));
+}
+
 function BeanSheet({
   state,
   current,
@@ -1095,6 +1101,7 @@ function BeanSheet({
   const [prod, setProd] = useState('');
   const [exp, setExp] = useState('');
   const [saving, setSaving] = useState(false);
+  const [dateOpen, setDateOpen] = useState<null | 'prod' | 'exp'>(null);
   useEffect(() => {
     if (!state) return;
     // a bag without dates yet: keep its batch number and just ask for the dates
@@ -1102,6 +1109,7 @@ function BeanSheet({
     setValue(keep ? current!.cur : '');
     setProd('');
     setExp('');
+    setDateOpen(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
   if (!state) return <Sheet open={false} onOpenChange={() => {}} title="">{null}</Sheet>;
@@ -1173,14 +1181,47 @@ function BeanSheet({
           </div>
         )}
         <div className="bag-dates">
-          <label className="field">
-            <span>{t.prodDate}</span>
-            <input className="input num" type="date" value={prod} max={today} onChange={(e) => setProd(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>{t.expDate}</span>
-            <input className="input num" type="date" value={exp} min={prod || today} onChange={(e) => setExp(e.target.value)} />
-          </label>
+          {(['prod', 'exp'] as const).map((f) => {
+            const v = f === 'prod' ? prod : exp;
+            return (
+              <div className="field" key={f}>
+                <span id={`bag-${f}-label`}>{f === 'prod' ? t.prodDate : t.expDate}</span>
+                <button
+                  type="button"
+                  className="input date-btn num"
+                  data-empty={!v || undefined}
+                  data-active={dateOpen === f || undefined}
+                  aria-labelledby={`bag-${f}-label`}
+                  aria-expanded={dateOpen === f}
+                  onClick={() => setDateOpen(dateOpen === f ? null : f)}
+                >
+                  <span>{v ? bagDay(v, lang) : t.selectDate}</span>
+                  <IconChevron dir={dateOpen === f ? 'up' : 'down'} />
+                </button>
+              </div>
+            );
+          })}
+          {dateOpen && (
+            <DatePanel
+              key={dateOpen}
+              value={dateOpen === 'prod' ? prod : exp}
+              focus={dateOpen === 'prod' ? today : prod || today}
+              min={dateOpen === 'prod' ? addDays(today, -365 * 3) : prod || today}
+              max={dateOpen === 'prod' ? today : addDays(today, 365 * 5)}
+              onSelect={(d) => {
+                if (dateOpen === 'prod') {
+                  setProd(d);
+                  // the expiry can't be before the production date: clear it if it now is, and move on to it
+                  const clearExp = !!exp && exp < d;
+                  if (clearExp) setExp('');
+                  setDateOpen(!exp || clearExp ? 'exp' : null);
+                } else {
+                  setExp(d);
+                  setDateOpen(null);
+                }
+              }}
+            />
+          )}
         </div>
         {dateError && <p className="bag-date-error">{dateError}</p>}
         <button className="btn btn-primary btn-lg" disabled={!ok || saving}>
