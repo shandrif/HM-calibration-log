@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
-import { type Batch, type Check, type Down, type StoreInfo, serviceTenths, fmtTds, fmtTenths, formatDose, thrownTenths, slotsFor, dripTenths, tanksFor } from '../../shared/config';
+import { type Batch, type Check, type Down, type StoreInfo, serviceTenths, fmtTds, fmtTenths, formatDose, thrownTenths, slotsFor, dripTenths, tanksFor, tankList } from '../../shared/config';
 import { Grams } from './Grams';
 import { useI18n, slotLabel, type Strings } from '../lib/i18n';
 import { addDays, clock, dayKey, formatDay, nowMs, shortDuration } from '../lib/time';
@@ -234,8 +234,8 @@ function LastCalibrations({ store, batches, day, isToday, now }: { store: StoreI
           <span>{t.status}</span>
         </div>
         {slots.filter((def) => !store.na?.includes(def.slot)).flatMap((def) => {
-          const n = tanksFor(store.tanks, def.slot);
-          return Array.from({ length: n }, (_, i) => ({ def, tank: i + 1, n }));
+          const list = tankList(store.tanks, def.slot);
+          return list.map((tank) => ({ def, tank, n: list.length }));
         }).map(({ def, tank, n }) => {
           const l = slotLabel(t, def.slot);
           const key = `${def.slot}#${tank}`;
@@ -257,7 +257,7 @@ function LastCalibrations({ store, batches, day, isToday, now }: { store: StoreI
             );
           let status: { key: string; label: string };
           if (isToday) {
-            const sv = slotView(def, batches, now, n);
+            const sv = slotView(def, batches, now, tankList(store.tanks, def.slot));
             const v = sv.tanks.find((x) => x.tank === tank) ?? sv;
             status = { key: v.phase, label: v.phase === 'brewing' ? t.brewing : v.phase === 'soon' ? t.soon : v.phase === 'expired' ? t.expired : v.phase === 'none' ? '—' : t.freshStatus };
           } else {

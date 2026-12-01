@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { type StoreInfo, tanksFor, MAX_TANKS, isNA } from '../../shared/config';
+import { type StoreInfo, type Tanks, tankList, packTanks, MAX_TANKS, isNA } from '../../shared/config';
 import { api } from '../lib/api';
 import { useI18n, fmt, slotLabel } from '../lib/i18n';
 import { Sheet } from './Sheet';
 import { testSound } from '../lib/sound';
-import { IconBell, IconGlobe, IconX, IconPlus, IconMinus } from './Icons';
+import { IconBell, IconGlobe, IconX, IconPlus } from './Icons';
 
 /** Where web push can work: Chrome/Edge/Samsung/Firefox, and iPhone/iPad only when opened from the Home Screen (iOS 16.4+). */
 function pushEnvironment() {
@@ -44,7 +44,7 @@ export function MoreView({
   vapid: string;
   awake: boolean;
   geoStatus: string;
-  onSaveTanks: (tanks: Record<string, number>, pin: string, force?: boolean) => Promise<boolean | { busy: string }>;
+  onSaveTanks: (tanks: Record<string, Tanks>, pin: string, force?: boolean) => Promise<boolean | { busy: string }>;
   onSaveStaff: (names: string[]) => Promise<string[] | null>;
   onSignOut: () => void;
 }) {
@@ -224,10 +224,10 @@ export function MoreView({
 const DRIP_SLOTS = ['hot_drip:ethiopian', 'hot_drip:brazilian', 'iced_drip:ethiopian', 'iced_drip:brazilian'];
 
 /** Drip tanks per item; saving asks for the store PIN. */
-function TanksCard({ store, onSave }: { store: StoreInfo; onSave: (tanks: Record<string, number>, pin: string, force?: boolean) => Promise<boolean | { busy: string }> }) {
+function TanksCard({ store, onSave }: { store: StoreInfo; onSave: (tanks: Record<string, Tanks>, pin: string, force?: boolean) => Promise<boolean | { busy: string }> }) {
   const { t } = useI18n();
-  const current = () => Object.fromEntries(DRIP_SLOTS.map((k) => [k, tanksFor(store.tanks, k)]));
-  const [tanks, setTanks] = useState<Record<string, number>>(current);
+  const current = () => Object.fromEntries(DRIP_SLOTS.map((k) => [k, tankList(store.tanks, k)]));
+  const [tanks, setTanks] = useState<Record<string, number[]>>(current);
   const [pinOpen, setPinOpen] = useState(false);
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
@@ -235,7 +235,21 @@ function TanksCard({ store, onSave }: { store: StoreInfo; onSave: (tanks: Record
   useEffect(() => setTanks(current()), [store.tanks]); // eslint-disable-line react-hooks/exhaustive-deps
   const slots = DRIP_SLOTS.filter((k) => !isNA(store.na, k));
   if (!slots.length) return null;
-  const changed = slots.some((k) => tanks[k] !== tanksFor(store.tanks, k));
+  const changes = slots
+    .map((k) => {
+      const was = tankList(store.tanks, k);
+      const now = tanks[k];
+      return { k, off: was.filter((x) => !now.includes(x)), on: now.filter((x) => !was.includes(x)) };
+    })
+    .filter((c) => c.off.length || c.on.length);
+  const changed = changes.length > 0;
+  const toggle = (k: string, n: number) => {
+    const cur = tanks[k];
+    if (cur.includes(n)) {
+      if (cur.length <= 1) return toast.error(t.tankKeepOne);
+      setTanks({ ...tanks, [k]: cur.filter((x) => x !== n) });
+    } else setTanks({ ...tanks, [k]: [...cur, n].sort((a, b) => a - b) });
+  };
   const close = () => {
     setPinOpen(false);
     setPin('');
@@ -243,7 +257,7 @@ function TanksCard({ store, onSave }: { store: StoreInfo; onSave: (tanks: Record
   };
   const save = async (force = false) => {
     setBusy(true);
-    const r = await onSave({ ...store.tanks, ...tanks }, pin, force);
+    const r = await onSave({ ...store.tanks, ...Object.fromEntries(slots.map((k) => [k, packTanks(tanks[k])])) }, pin, force);
     setBusy(false);
     if (r && typeof r === 'object') return setInUse(r.busy); // keep the PIN for "remove anyway"
     if (r) close();
@@ -256,20 +270,25 @@ function TanksCard({ store, onSave }: { store: StoreInfo; onSave: (tanks: Record
       <div className="tank-settings">
         {slots.map((k) => {
           const l = slotLabel(t, k);
-          const n = tanks[k];
+          const on = tanks[k];
           return (
-            <div className="tank-setting" key={k}>
+            <div className="tank-setting tank-setting-pick" key={k}>
               <span>
                 {l.group} · {l.item}
               </span>
-              <div className="tank-stepper">
-                <button type="button" className="counter-btn" aria-label={`${l.group} ${l.item} −`} disabled={n <= 1} onClick={() => setTanks({ ...tanks, [k]: n - 1 })}>
-                  <IconMinus />
-                </button>
-                <b className="num">{n}</b>
-                <button type="button" className="counter-btn" aria-label={`${l.group} ${l.item} +`} disabled={n >= MAX_TANKS} onClick={() => setTanks({ ...tanks, [k]: n + 1 })}>
-                  <IconPlus />
-                </button>
+              <div className="tank-toggles" role="group" aria-label={`${l.group} ${l.item}`}>
+                {Array.from({ length: MAX_TANKS }, (_, i) => i + 1).map((n) => (
+                  <button
+                    type="button"
+                    key={n}
+                    className="tank-toggle num"
+                    aria-pressed={on.includes(n)}
+                    aria-label={`${t.tank} ${n}`}
+                    onClick={() => toggle(k, n)}
+                  >
+                    {n}
+                  </button>
+                ))}
               </div>
             </div>
           );
@@ -306,6 +325,20 @@ function TanksCard({ store, onSave }: { store: StoreInfo; onSave: (tanks: Record
             if (pin.length >= 4) void save();
           }}
         >
+          <ul className="tank-changes">
+            {changes.map((c) => {
+              const l = slotLabel(t, c.k);
+              return (
+                <li key={c.k}>
+                  <b>
+                    {l.group} · {l.item}
+                  </b>
+                  {c.off.length > 0 && <span className="tank-change-off">{fmt(t.tanksRemoving, { list: c.off.map((n) => `${t.tank} ${n}`).join(', ') })}</span>}
+                  {c.on.length > 0 && <span className="tank-change-on">{fmt(t.tanksAdding, { list: c.on.map((n) => `${t.tank} ${n}`).join(', ') })}</span>}
+                </li>
+              );
+            })}
+          </ul>
           <p className="sheet-text muted">{t.pinHint}</p>
           <input
             className="input input-lg num pin-input"

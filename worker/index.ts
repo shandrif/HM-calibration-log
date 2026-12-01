@@ -12,8 +12,9 @@ import {
   thrownTenths,
   beanOf,
   normalizeBatch,
-  tanksFor,
-  MAX_TANKS,
+  tankList,
+  isTanks,
+  packTanks,
   BEAN_KEYS,
   type BeanKey,
   type BeanBatch,
@@ -298,7 +299,7 @@ app.post('/api/batches', requireStore, async (c) => {
   let tank = 1;
   if (def.kind === 'drip') {
     tank = body.k ?? 1;
-    if (!Number.isInteger(tank) || tank < 1 || tank > tanksFor(safeJson(store.tanks, {}), def.slot)) return err(c, 400, 'bad_tank');
+    if (!Number.isInteger(tank) || !tankList(safeJson(store.tanks, {}), def.slot).includes(tank)) return err(c, 400, 'bad_tank');
   }
   if ((body.w1 !== undefined && !isValidThrown(body.w1)) || (body.w2 !== undefined && !isValidThrown(body.w2))) return err(c, 400, 'bad_thrown');
   if (isNA(safeJson<string[]>(store.na, []), def.slot)) return err(c, 409, 'not_available');
@@ -457,12 +458,12 @@ app.put('/api/tanks', requireStore, async (c) => {
     await c.env.DB.prepare('UPDATE stores SET fail_count = ?1, locked_until = ?2 WHERE id = ?3').bind(lock ? 0 : fails, lock, store.id).run();
     return err(c, 401, 'bad_pin');
   }
-  const t = b.tanks;
-  if (!t || typeof t !== 'object') return err(c, 400, 'bad_tanks');
-  for (const [k, v] of Object.entries(t)) if (!/^(hot|iced)_drip:(ethiopian|brazilian)$/.test(k) || !Number.isInteger(v) || v < 1 || v > MAX_TANKS) return err(c, 400, 'bad_tanks');
+  if (!b.tanks || typeof b.tanks !== 'object') return err(c, 400, 'bad_tanks');
+  for (const [k, v] of Object.entries(b.tanks)) if (!/^(hot|iced)_drip:(ethiopian|brazilian)$/.test(k) || !isTanks(v)) return err(c, 400, 'bad_tanks');
+  const t = Object.fromEntries(Object.entries(b.tanks).map(([k, v]) => [k, typeof v === 'number' ? v : packTanks(v)]));
   // a tank that still has coffee running cannot be removed
   const batches = await batchesFor(c.env, store.id, todayAndYesterday(c.env, now));
-  const busy = batches.filter((x) => !x.v && !x.e && x.x > now && x.s.includes('_drip') && (x.k ?? 1) > tanksFor(t, x.s));
+  const busy = batches.filter((x) => !x.v && !x.e && x.x > now && x.s.includes('_drip') && !tankList(t, x.s).includes(x.k ?? 1));
   // a removed tank that still has coffee: ask first; once confirmed its batch ends now (logged as emptied)
   if (busy.length && !b.force) return err(c, 409, 'tank_in_use', { slot: busy[0].s, tank: busy[0].k ?? 1, busy: [...new Set(busy.map((x) => `${x.s}#${x.k ?? 1}`))].map((v) => ({ slot: v.split('#')[0], tank: Number(v.split('#')[1]) })) });
   for (const x of busy) await patchBatch(c.env, store.id, dayKey(x.t, tz(c.env)), x.id, 'e', now, `json_extract(j.value, '$.e') IS NULL`);
@@ -711,7 +712,7 @@ function validateStoreInput(b: StoreInput, creating: boolean): string | null {
   if (b.espresso_mode !== undefined && !['pair', 'single'].includes(b.espresso_mode)) return 'bad_mode';
   if (b.tanks !== undefined) {
     if (!b.tanks || typeof b.tanks !== 'object') return 'bad_tanks';
-    for (const [k, v] of Object.entries(b.tanks)) if (!/^(hot|iced)_drip:(ethiopian|brazilian)$/.test(k) || !Number.isInteger(v) || v < 1 || v > MAX_TANKS) return 'bad_tanks';
+    for (const [k, v] of Object.entries(b.tanks)) if (!/^(hot|iced)_drip:(ethiopian|brazilian)$/.test(k) || !isTanks(v)) return 'bad_tanks';
   }
   return null;
 }

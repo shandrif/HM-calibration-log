@@ -1,4 +1,4 @@
-import type { Batch, Check, Down, ShiftKey, StateResponse, StoreInfo } from '../../shared/config';
+import type { Batch, Check, Down, ShiftKey, StateResponse, StoreInfo, Tanks } from '../../shared/config';
 
 export class ApiError extends Error {
   constructor(
@@ -63,7 +63,7 @@ export const api = {
   discard: (id: string, day: string, ml: number) => req('POST', `/api/batches/${id}/discard`, { day, ml }),
   staff: (names: string[]) => req<{ staff: string[] }>('PUT', '/api/staff', { names }),
   setBean: (bean: string, batch: string, by: string, prod: string, exp: string) => req<{ beans: StoreInfo['beans'] }>('PUT', '/api/beans', { bean, batch, by, prod, exp }),
-  setTanks: (tanks: Record<string, number>, pin: string, force = false) => req<{ tanks: Record<string, number> }>('PUT', '/api/tanks', { tanks, pin, force }),
+  setTanks: (tanks: Record<string, Tanks>, pin: string, force = false) => req<{ tanks: Record<string, Tanks> }>('PUT', '/api/tanks', { tanks, pin, force }),
   emptyTank: (id: string, day: string) => req<{ ok: true; e: number }>('POST', `/api/batches/${id}/empty`, { day }),
   setNA: (slot: string, na: boolean) => req<{ na: string[] }>('PUT', '/api/na', { slot, na }),
   log: (day: string) => req<LogResponse>('GET', `/api/log?day=${day}`),
@@ -119,7 +119,7 @@ export interface WasteResponse {
   totals: Record<string, Record<string, number[]>>; // storeId -> slot -> [ml, discards, batches, dose1 thrown, dose2 thrown, thrown 0.1 g, service dose1, service dose2]
 }
 
-type StoreBody = Omit<Partial<AdminStore>, 'tanks'> & { tanks?: Record<string, number> };
+type StoreBody = Omit<Partial<AdminStore>, 'tanks'> & { tanks?: Record<string, Tanks> };
 
 export interface AdminStore {
   id: number;

@@ -5623,3 +5623,71 @@ button.batch-tr:hover {
     min-height: 44px;
   }
 }
+
+/* pick exactly which drip tanks are in use (tap a number to add or remove that tank) */
+.tank-settings:has(.tank-toggles) {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+.tank-setting:has(.tank-toggles) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 12px 12px;
+}
+.tank-toggles {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+.tank-toggle {
+  height: 40px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 10px;
+  border: 1.5px dashed color-mix(in srgb, var(--muted) 55%, transparent);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.tank-toggle[aria-pressed='true'] {
+  border: 1.5px solid var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+}
+.tank-toggle:active {
+  transform: scale(0.95);
+}
+.tank-toggle:focus-visible {
+  outline: 2px solid var(--tan-deep, #a9793b);
+  outline-offset: 2px;
+}
+.tank-changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.tank-changes li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--muted) 8%, transparent);
+  font-size: 14px;
+}
+.tank-change-off {
+  color: var(--red);
+  font-weight: 600;
+}
+.tank-change-on {
+  color: var(--teal-deep, #2b8a74);
+  font-weight: 600;
+}

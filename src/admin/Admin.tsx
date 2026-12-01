@@ -10,7 +10,7 @@ import { setServerNow, shortDuration } from '../lib/time';
 import type { StoreInfo } from '../../shared/config';
 import { WastePanel } from './Waste';
 import { ChecksPanel } from './Checks';
-import { formatGrams, dripTenths, tanksFor, DEFAULT_TANKS, MAX_TANKS } from '../../shared/config';
+import { formatGrams, dripTenths, tankList, packTanks, type Tanks, MAX_TANKS } from '../../shared/config';
 import { BatchesPanel } from './Batches';
 
 // Head-office screen. English only (internal tool).
@@ -417,17 +417,17 @@ const DRIP_SLOTS = ['hot_drip:ethiopian', 'hot_drip:brazilian', 'iced_drip:ethio
 function StoreEditor({ value, onClose, onSaved }: { value: Partial<AdminStore> | null; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState<Partial<AdminStore> & { pin?: string; loc?: string }>({});
   const [busy, setBusy] = useState(false);
-  const [tanks, setTanks] = useState<Record<string, number>>({});
+  const [tanks, setTanks] = useState<Record<string, number[]>>({});
   useEffect(() => {
     if (value) setF({ ...value, pin: '', loc: value.lat != null ? `${value.lat}, ${value.lng}` : '' });
     if (value) {
-      let saved: Record<string, number> = {};
+      let saved: Record<string, Tanks> = {};
       try {
         saved = JSON.parse(value.tanks || '{}');
       } catch {
         /* keep defaults */
       }
-      setTanks(Object.fromEntries(DRIP_SLOTS.map((k) => [k, tanksFor(saved, k)])));
+      setTanks(Object.fromEntries(DRIP_SLOTS.map((k) => [k, tankList(saved, k)])));
     }
   }, [value]);
   const creating = !value?.id;
@@ -445,7 +445,7 @@ function StoreEditor({ value, onClose, onSaved }: { value: Partial<AdminStore> |
       lng: loc?.lng ?? null,
       radius_m: Number(f.radius_m) || 500,
       espresso_mode: f.espresso_mode,
-      tanks,
+      tanks: Object.fromEntries(DRIP_SLOTS.map((k) => [k, packTanks(tanks[k] ?? tankList({}, k))])),
       active: !!f.active,
       // area manager, ROM and city follow the Ops Structure file and are edited here (the weekly sync no longer overwrites them)
       city: f.city ?? '',
@@ -468,7 +468,7 @@ function StoreEditor({ value, onClose, onSaved }: { value: Partial<AdminStore> |
           bad_name: 'Name is required.',
           code_taken: 'That store code already exists.',
           bad_radius: 'Radius: 50–5000 m.',
-          bad_tanks: `Drip tanks: 1–${MAX_TANKS} each.`,
+          bad_tanks: `Drip tanks: keep at least one tank (numbers 1–${MAX_TANKS}).`,
         }[code] ?? 'Could not save.',
       );
     } finally {
@@ -543,24 +543,35 @@ function StoreEditor({ value, onClose, onSaved }: { value: Partial<AdminStore> |
           </div>
         </div>
         <div className="field field-wide">
-          <span>Drip tanks — how many tanks each drip coffee can be brewed into at the same time</span>
+          <span>Drip tanks — tap a tank number to add or remove that tank (dark = in use)</span>
           <div className="tank-settings">
             {DRIP_SLOTS.map((k) => {
-              const n = tanks[k] ?? DEFAULT_TANKS;
+              const on = tanks[k] ?? tankList({}, k);
               const [station, bean] = k.split(':');
               return (
                 <div className="tank-setting" key={k}>
                   <span>
                     {station === 'hot_drip' ? 'Hot' : 'Iced'} · {bean === 'ethiopian' ? 'Ethiopian' : 'Brazilian'}
                   </span>
-                  <div className="tank-stepper">
-                    <button type="button" className="counter-btn" aria-label="Fewer tanks" disabled={n <= 1} onClick={() => setTanks((x) => ({ ...x, [k]: n - 1 }))}>
-                      −
-                    </button>
-                    <b className="num">{n}</b>
-                    <button type="button" className="counter-btn" aria-label="More tanks" disabled={n >= MAX_TANKS} onClick={() => setTanks((x) => ({ ...x, [k]: n + 1 }))}>
-                      +
-                    </button>
+                  <div className="tank-toggles" role="group">
+                    {Array.from({ length: MAX_TANKS }, (_, i) => i + 1).map((n) => (
+                      <button
+                        type="button"
+                        key={n}
+                        className="tank-toggle num"
+                        aria-pressed={on.includes(n)}
+                        aria-label={`Tank ${n}`}
+                        onClick={() =>
+                          on.includes(n)
+                            ? on.length > 1
+                              ? setTanks((x) => ({ ...x, [k]: on.filter((y) => y !== n) }))
+                              : toast.error('Keep at least one tank.')
+                            : setTanks((x) => ({ ...x, [k]: [...on, n].sort((a, b) => a - b) }))
+                        }
+                      >
+                        {n}
+                      </button>
+                    ))}
                   </div>
                 </div>
               );

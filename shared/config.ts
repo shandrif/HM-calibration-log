@@ -151,17 +151,39 @@ export interface StoreInfo {
   last_doses: Record<string, [number, number]>;
   geofence: boolean;
   beans: Partial<Record<BeanKey, BeanBatch>>;
-  tanks: Record<string, number>; // drip slot → number of tanks (missing = DEFAULT_TANKS)
+  tanks: Record<string, Tanks>; // drip slot → tanks in use: a count (1..n) or the exact tank numbers, e.g. [1, 3]
   na: string[]; // items this store does not serve (shown as N/A)
 }
 
 /** Drip tanks per item when a store has no setting yet (most stores run two). */
 export const DEFAULT_TANKS = 2;
 export const MAX_TANKS = 6;
-export function tanksFor(tanks: Record<string, number> | undefined, slot: string): number {
-  if (!slot.includes('_drip')) return 1;
-  const n = tanks?.[slot];
-  return Number.isInteger(n) && n! >= 1 ? Math.min(MAX_TANKS, n!) : DEFAULT_TANKS;
+/** A count n means tanks 1..n; a list names the exact tanks in use (numbers stay fixed, like the labels on the tanks). */
+export type Tanks = number | number[];
+/** The tank numbers in use for a drip item, sorted. */
+export function tankList(tanks: Record<string, Tanks> | undefined, slot: string): number[] {
+  if (!slot.includes('_drip')) return [1];
+  const v = tanks?.[slot];
+  if (Array.isArray(v)) {
+    const l = [...new Set(v.filter((k) => Number.isInteger(k) && k >= 1 && k <= MAX_TANKS))].sort((a, b) => a - b);
+    if (l.length) return l;
+  }
+  const n = typeof v === 'number' && Number.isInteger(v) && v >= 1 ? Math.min(MAX_TANKS, v) : DEFAULT_TANKS;
+  return Array.from({ length: n }, (_, i) => i + 1);
+}
+/** How many tanks a drip item has. */
+export function tanksFor(tanks: Record<string, Tanks> | undefined, slot: string): number {
+  return tankList(tanks, slot).length;
+}
+/** Valid tank setting: a count 1..MAX_TANKS, or a list of distinct tank numbers in 1..MAX_TANKS. */
+export function isTanks(v: unknown): v is Tanks {
+  if (typeof v === 'number') return Number.isInteger(v) && v >= 1 && v <= MAX_TANKS;
+  return Array.isArray(v) && v.length >= 1 && v.length <= MAX_TANKS && new Set(v).size === v.length && v.every((k) => Number.isInteger(k) && k >= 1 && k <= MAX_TANKS);
+}
+/** Store a list as a plain count when it is just 1..n (keeps old data and exports simple). */
+export function packTanks(list: number[]): Tanks {
+  const l = [...list].sort((a, b) => a - b);
+  return l.every((k, i) => k === i + 1) ? l.length : l;
 }
 
 export interface StateResponse {

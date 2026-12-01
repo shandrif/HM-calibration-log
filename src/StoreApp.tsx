@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, dripTenths, tanksFor } from '../shared/config';
+import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, dripTenths, tanksFor, tankList } from '../shared/config';
 import { api, ApiError } from './lib/api';
 import { useI18n, fmt, slotLabel } from './lib/i18n';
 import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration, addDays, formatDay } from './lib/time';
@@ -217,7 +217,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
   const shiftOrdered = useMemo(() => (lastBy && onShift.includes(lastBy) ? [lastBy, ...onShift.filter((n) => n !== lastBy)] : onShift), [onShift, lastBy]);
 
   const slots = useMemo(() => slotsFor(store.espresso_mode), [store.espresso_mode]);
-  const views = useMemo(() => slots.map((d) => slotView(d, batches, now, tanksFor(store.tanks, d.slot))), [slots, batches, now, store.tanks]);
+  const views = useMemo(() => slots.map((d) => slotView(d, batches, now, tankList(store.tanks, d.slot))), [slots, batches, now, store.tanks]);
   const multiTank = (v: SlotView) => v.def.kind === 'drip' && tanksFor(store.tanks, v.def.slot) > 1;
 
   // ---------------------------------------------------------------- alarm
@@ -659,7 +659,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
                     if (force) {
                       // the removed tanks' running batches ended on the server: mirror that here
                       const now = nowMs();
-                      setBatches((all) => all.map((b) => (!b.v && !b.e && b.x > now && (b.k ?? 1) > tanksFor(r.tanks, b.s) ? { ...b, e: now } : b)));
+                      setBatches((all) => all.map((b) => (!b.v && !b.e && b.x > now && b.s.includes('_drip') && !tankList(r.tanks, b.s).includes(b.k ?? 1) ? { ...b, e: now } : b)));
                     }
                     setStore({ ...store, tanks: r.tanks });
                     toast.success(t.tanksSaved);

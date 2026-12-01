@@ -38,17 +38,17 @@ function phaseOf(def: SlotDef, b: Batch | undefined, now: number, tank: number):
 
 const URGENCY: Record<Phase, number> = { expired: 0, soon: 1, brewing: 2, fresh: 3, none: 4 };
 
-export function slotView(def: SlotDef, batches: Batch[], now: number, tankCount = 1): SlotView {
+export function slotView(def: SlotDef, batches: Batch[], now: number, tankNums: number[] = [1]): SlotView {
   const live = batches.filter((b) => b.s === def.slot && !b.v).sort((a, b) => b.t - a.t);
-  const n = def.kind === 'drip' ? Math.max(1, tankCount) : 1;
-  const tanks: TankView[] = [];
-  for (let k = 1; k <= n; k++) tanks.push(phaseOf(def, def.kind === 'drip' ? live.find((b) => tankOf(b) === k) : live[0], now, k));
-  // a batch in a tank number above the current setting still needs watching
+  const nums = def.kind === 'drip' && tankNums.length ? tankNums : [1];
+  const tanks: TankView[] = nums.map((k) => phaseOf(def, def.kind === 'drip' ? live.find((b) => tankOf(b) === k) : live[0], now, k));
+  // a batch in a tank that is no longer in use still needs watching
   if (def.kind === 'drip') {
-    for (const b of live) if (tankOf(b) > n && !tanks.some((x) => x.tank === tankOf(b))) {
+    for (const b of live) if (!nums.includes(tankOf(b)) && !tanks.some((x) => x.tank === tankOf(b))) {
       const v = phaseOf(def, b, now, tankOf(b));
       if (v.phase !== 'none') tanks.push(v);
     }
+    tanks.sort((a, b) => a.tank - b.tank);
   }
   // the big timer follows the most urgent tank: expired first, then whichever runs out soonest
   const active = tanks.filter((x) => x.phase !== 'none');
