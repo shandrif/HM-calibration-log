@@ -138,6 +138,22 @@ function parseFix(f: unknown): Fix | undefined {
   return { lat: Number(o.lat), lng: Number(o.lng), acc: Number(o.acc) };
 }
 
+/**
+ * Batches for the board: all of today, plus only those of yesterday that still matter (expired less than 7 hours
+ * ago — older ones show as "not started"). The database filters, so far less JSON passes through the Worker.
+ */
+async function boardBatches(env: Env, storeId: number, today: string, yesterday: string, now: number): Promise<Batch[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT batches AS b FROM days WHERE store_id = ?1 AND day = ?2
+     UNION ALL
+     SELECT json_group_array(json(j.value)) FROM days d, json_each(d.batches) j
+       WHERE d.store_id = ?1 AND d.day = ?3 AND json_extract(j.value, '$.x') > ?4`,
+  )
+    .bind(storeId, today, yesterday, now - 7 * 3600 * 1000)
+    .all<{ b: string | null }>();
+  return results.flatMap((r) => safeJson<Batch[]>(r.b, [])).sort((a, b) => a.t - b.t);
+}
+
 async function batchesFor(env: Env, storeId: number, days: string[]): Promise<Batch[]> {
   const q = `SELECT batches FROM days WHERE store_id = ?1 AND day IN (${days.map((_, i) => `?${i + 2}`).join(',')})`;
   const { results } = await env.DB.prepare(q)
@@ -256,7 +272,7 @@ app.get('/api/state', requireStore, async (c) => {
   const now = Date.now();
   const sd = shiftOf(now, tz(c.env)).day;
   const days = todayAndYesterday(c.env, now);
-  const [batches, checks, downs] = await Promise.all([batchesFor(c.env, store.id, days), checksFor(c.env, store.id, [sd, prevDayKey(sd)]), downsFor(c.env, store.id, days)]);
+  const [batches, checks, downs] = await Promise.all([boardBatches(c.env, store.id, days[0], days[1], now), checksFor(c.env, store.id, [sd, prevDayKey(sd)]), downsFor(c.env, store.id, days)]);
   return c.json({
     now,
     store: storeInfo(store),

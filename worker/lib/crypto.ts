@@ -23,8 +23,13 @@ export function randomId(bytes = 9): string {
   return b64url(crypto.getRandomValues(new Uint8Array(bytes)));
 }
 
-async function hmacKey(secret: string) {
-  return crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+// The key is imported once per isolate and reused: importing it on every request cost CPU on each call.
+let cachedKey: { secret: string; key: Promise<CryptoKey> } | null = null;
+function hmacKey(secret: string) {
+  if (!cachedKey || cachedKey.secret !== secret) {
+    cachedKey = { secret, key: crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']) };
+  }
+  return cachedKey.key;
 }
 
 export async function signToken(payload: object, secret: string): Promise<string> {
