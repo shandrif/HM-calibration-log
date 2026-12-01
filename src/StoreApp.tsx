@@ -20,6 +20,7 @@ import { LoginView } from './components/LoginView';
 import { LogView } from './components/LogView';
 import { GrindCard, GrindSheet, type CheckInput } from './components/GrindCheck';
 import { MoreView } from './components/MoreView';
+import MeniscusTabBar from './components/MeniscusTabBar';
 
 type Tab = 'board' | 'log' | 'more';
 const TAB_ORDER: Tab[] = ['board', 'log', 'more'];
@@ -28,6 +29,56 @@ const TAB_VARIANTS = {
   enter: (d: number) => ({ opacity: 0, x: d * 40 }),
   center: { opacity: 1, x: 0, transition: { duration: 0.3, ease: [0.23, 1, 0.32, 1] as [number, number, number, number] } },
   exit: (d: number) => ({ opacity: 0, x: d * -24, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] as [number, number, number, number] } }),
+};
+
+/** Light or dark, following the device (and the data-theme override the stylesheet understands). */
+function useDarkTheme() {
+  const read = () => {
+    const t = document.documentElement.dataset.theme;
+    if (t === 'light') return false;
+    if (t === 'dark') return true;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  };
+  const [dark, setDark] = useState(read);
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const on = () => setDark(read());
+    mq.addEventListener('change', on);
+    const mo = new MutationObserver(on);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => {
+      mq.removeEventListener('change', on);
+      mo.disconnect();
+    };
+  }, []);
+  return dark;
+}
+
+/** Tab icons for the Meniscus bar (the same drawings as IconBoard, IconLog and IconMore). */
+const MN_ICONS: Record<Tab, React.ReactNode> = {
+  board: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="2" />
+      <rect x="14" y="3" width="7" height="7" rx="2" />
+      <rect x="3" y="14" width="7" height="7" rx="2" />
+      <rect x="14" y="14" width="7" height="7" rx="2" />
+    </>
+  ),
+  log: (
+    <>
+      <path d="M8 6h13M8 12h13M8 18h13" />
+      <circle cx="3.5" cy="6" r="1" />
+      <circle cx="3.5" cy="12" r="1" />
+      <circle cx="3.5" cy="18" r="1" />
+    </>
+  ),
+  more: (
+    <>
+      <circle cx="5" cy="12" r="1.5" />
+      <circle cx="12" cy="12" r="1.5" />
+      <circle cx="19" cy="12" r="1.5" />
+    </>
+  ),
 };
 
 export function StoreApp() {
@@ -245,6 +296,9 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
     }
     return best ? { state: (best.phase === 'soon' ? 'soon' : 'running') as 'soon' | 'running', p: Math.min(1, Math.max(0, best.phase === 'brewing' ? best.progress : 1 - best.progress)), n: 0 } : null;
   }, [alarming.length, views, store.na, downs]);
+  const dark = useDarkTheme();
+  // the bar is always laid out left to right; for Arabic the order is mirrored so Board stays on the reading start side
+  const mnOrder: Tab[] = lang === 'ar' ? ['more', 'log', 'board'] : ['board', 'log', 'more'];
   // Sound needs a tap before browsers allow it: unlock on every tap anywhere (sign-in, gate, tiles…).
   useEffect(() => {
     const onTap = () => unlockAudio();
@@ -727,6 +781,26 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
         </AnimatePresence>
       </main>
 
+      <div className="mn-bar" dir="ltr">
+        <MeniscusTabBar
+          items={mnOrder.map((k) => ({
+            label: k === 'board' ? t.board : k === 'log' ? t.logShort : t.more,
+            icon: MN_ICONS[k],
+            accent: k === 'board' ? (dock?.state === 'expired' ? '#ef6a5a' : dock?.state === 'soon' ? '#f2a65a' : dock?.state === 'running' ? '#8fc4bd' : '#e78a53') : k === 'log' ? '#fbcb97' : '#a9c9c5',
+            badge:
+              k === 'board' && dock
+                ? dock.n > 0
+                  ? { n: dock.n, color: 'var(--red)' }
+                  : { color: dock.state === 'soon' ? 'var(--tan-deep)' : 'var(--teal-deep)' }
+                : undefined,
+          }))}
+          value={mnOrder.indexOf(tab)}
+          onChange={(i) => goTab(mnOrder[i])}
+          theme={dark ? 'dark' : 'light'}
+          height={72}
+          ariaLabel="Main"
+        />
+      </div>
       <nav className="tabbar" aria-label="Main">
         {(
           [
