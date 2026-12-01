@@ -13,9 +13,10 @@ import { Tile } from './components/Tile';
 import { Grams } from './components/Grams';
 import { Sheet } from './components/Sheet';
 import { DatePanel } from './components/DatePanel';
+import { photoToBase64 } from './lib/scan';
 import { DoseStepper } from './components/DoseStepper';
 import { Logo } from './components/Logo';
-import { IconBoard, IconLog, IconMore, IconBell, IconPlus, IconUser, IconMinus, IconChevron } from './components/Icons';
+import { IconBoard, IconLog, IconMore, IconBell, IconPlus, IconUser, IconMinus, IconChevron, IconCamera } from './components/Icons';
 import { LoginView } from './components/LoginView';
 import { LogView } from './components/LogView';
 import { GrindCard, GrindSheet, type CheckInput } from './components/GrindCheck';
@@ -1102,6 +1103,28 @@ function BeanSheet({
   const [exp, setExp] = useState('');
   const [saving, setSaving] = useState(false);
   const [dateOpen, setDateOpen] = useState<null | 'prod' | 'exp'>(null);
+  const [scanning, setScanning] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  /** Photo of the bag label -> fills the batch number and both dates for the store to check. Nothing is saved here. */
+  const scan = async (file: File) => {
+    setScanning(true);
+    try {
+      const r = await api.scanBag(await photoToBase64(file));
+      if (r.batch) setValue(r.batch);
+      if (r.prod) setProd(r.prod);
+      if (r.exp) setExp(r.exp);
+      setDateOpen(null);
+      const got = [r.batch, r.prod, r.exp].filter(Boolean).length;
+      if (got === 3) toast.success(t.scanDone);
+      else if (got) toast.warning(t.scanPartial);
+      else toast.error(t.scanNothing);
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : '';
+      toast.error(code === 'scan_unavailable' ? t.scanOff : code === 'scan_limit' ? t.scanLimit : t.scanFailed);
+    } finally {
+      setScanning(false);
+    }
+  };
   useEffect(() => {
     if (!state) return;
     // a bag without dates yet: keep its batch number and just ask for the dates
@@ -1154,6 +1177,7 @@ function BeanSheet({
         )}
         <label className="field">
           <span>{current?.cur && !(current && !current.exp && value === current.cur) ? t.newBagBatch : t.batchNumber}</span>
+          <div className="scan-row">
           <input
             className="input input-lg num"
             dir="ltr"
@@ -1167,7 +1191,24 @@ function BeanSheet({
             enterKeyHint="next"
             maxLength={30}
           />
+          <button type="button" className="scan-btn" onClick={() => fileRef.current?.click()} disabled={scanning} aria-label={t.scanLabel} title={t.scanLabel} data-busy={scanning || undefined}>
+            {scanning ? <span className="scan-spin" aria-hidden /> : <IconCamera />}
+          </button>
+          </div>
+          {scanning && <span className="scan-note">{t.scanning}</span>}
         </label>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void scan(f);
+          }}
+        />
         {!!current?.recent?.length && (
           <div className="batch-recent">
             <span className="muted small">{t.recentBatches}</span>

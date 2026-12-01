@@ -62,6 +62,7 @@ export const api = {
   void: (id: string, day: string) => req('POST', `/api/batches/${id}/void`, { day }),
   discard: (id: string, day: string, ml: number) => req('POST', `/api/batches/${id}/discard`, { day, ml }),
   staff: (names: string[]) => req<{ staff: string[] }>('PUT', '/api/staff', { names }),
+  scanBag: (image: string) => req<{ batch: string | null; prod: string | null; exp: string | null }>('POST', '/api/bag-scan', { image }),
   setBean: (bean: string, batch: string, by: string, prod: string, exp: string) => req<{ beans: StoreInfo['beans'] }>('PUT', '/api/beans', { bean, batch, by, prod, exp }),
   setTanks: (tanks: Record<string, Tanks>, pin: string, force = false) => req<{ tanks: Record<string, Tanks> }>('PUT', '/api/tanks', { tanks, pin, force }),
   emptyTank: (id: string, day: string) => req<{ ok: true; e: number }>('POST', `/api/batches/${id}/empty`, { day }),

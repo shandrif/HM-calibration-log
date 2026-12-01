@@ -4,6 +4,7 @@ export const IconLog = () => (<svg {...P}><path d="M8 6h13M8 12h13M8 18h13" /><c
 export const IconMore = () => (<svg {...P}><circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" /></svg>);
 export const IconBell = () => (<svg {...P}><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>);
 export const IconBellOff = () => (<svg {...P}><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5" /><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /><path d="m2 2 20 20" /></svg>);
+export const IconCamera = () => (<svg {...P}><path d="M14.5 4h-5L8 6.5H5a2 2 0 0 0-2 2V18a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5a2 2 0 0 0-2-2h-3z" /><circle cx="12" cy="13" r="3.5" /></svg>);
 export const IconPlus = () => (<svg {...P}><path d="M12 5v14M5 12h14" /></svg>);
 export const IconMinus = () => (<svg {...P}><path d="M5 12h14" /></svg>);
 export const IconChevron = ({ dir = 'down' }: { dir?: 'up' | 'down' | 'left' | 'right' }) => {
