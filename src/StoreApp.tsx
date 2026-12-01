@@ -483,9 +483,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
       const l = slotLabel(t, view.def.slot);
       const go = (tank: number) => withStaff(`${l.group} · ${l.item}${multiTank(view) ? ` · ${t.tank} ${tank}` : ''}`, (name) => void startBatch(view, name, undefined, tank));
       if (!multiTank(view)) return go(1);
-      // an empty tank is filled automatically; only when every tank holds coffee do we ask which one
-      const empty = view.tanks.find((tk) => tk.phase === 'none');
-      if (empty) return go(empty.tank);
+      // always ask which tank the new drip goes into (never fill one automatically)
       setTankSheet({ view });
     }
   };
@@ -935,7 +933,8 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
         {tankSheet && (
           <div className="sheet-body">
             <p className="sheet-text muted">
-              {slotLabel(t, tankSheet.view.def.slot).group} · {slotLabel(t, tankSheet.view.def.slot).item} — {t.allTanksInUse}
+              {slotLabel(t, tankSheet.view.def.slot).group} · {slotLabel(t, tankSheet.view.def.slot).item} —{' '}
+              {tankSheet.view.tanks.every((tk) => tk.phase !== 'none') ? t.allTanksInUse : t.pickTank}
             </p>
             <div className="tank-grid">
               {tankSheet.view.tanks.map((tk) => (
@@ -957,7 +956,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
                 </button>
               ))}
             </div>
-            <p className="sheet-text muted small">{t.tankReplaceHint}</p>
+            {tankSheet.view.tanks.some((tk) => tk.phase !== 'none') && <p className="sheet-text muted small">{t.tankReplaceHint}</p>}
           </div>
         )}
       </Sheet>

@@ -33,8 +33,9 @@ const en = {
   tanks: 'Drip tanks',
   whichTank: 'Which tank?',
   allTanksInUse: 'every tank has coffee. Pick the one you are replacing.',
+  pickTank: 'pick the tank you are making this drip into.',
   tankEmpty: 'Empty',
-  tankReplaceHint: 'Next you can log how much was left in that tank.',
+  tankReplaceHint: 'If you pick a tank that still has coffee, next you can log how much was left in it.',
   // grind & TDS check
   grindCheck: 'Grind check',
   grindCheckSub: 'KRUVE sifter + TDS · hot drip',
@@ -373,8 +374,9 @@ const ar: Strings = {
   tanks: 'خزانات التقطير',
   whichTank: 'أي خزان؟',
   allTanksInUse: 'كل الخزانات فيها قهوة. اختر الخزان الذي ستستبدله.',
+  pickTank: 'اختر الخزان الذي تحضّر فيه هذه القهوة.',
   tankEmpty: 'فارغ',
-  tankReplaceHint: 'بعدها يمكنك تسجيل الكمية المتبقية في هذا الخزان.',
+  tankReplaceHint: 'إذا اخترت خزانًا فيه قهوة، يمكنك بعدها تسجيل الكمية المتبقية فيه.',
   // grind & TDS check
   grindCheck: 'فحص الطحن',
   grindCheckSub: 'منخل كروفي + TDS · مقطّرة ساخنة',
