@@ -15,6 +15,12 @@ let unlocked = false;
 let alarmWanted = false;
 const listeners = new Set<(blocked: boolean) => void>();
 let blocked = false;
+// Voice announcements (expiry): the same <audio> element plays the clips one after another and repeats until stopAlarm().
+// If a clip can't load or play, the buzzer takes over so an expiry is never silent.
+let buzzerUrl = '';
+let voiceClips: string[] = [];
+let voiceRun = 0;
+let voiceRunning = false;
 
 function setBlocked(v: boolean) {
   if (blocked === v) return;
@@ -70,7 +76,8 @@ function buzzerWav(): string {
 
 function element(): HTMLAudioElement {
   if (!alarmEl) {
-    alarmEl = new Audio(buzzerWav());
+    buzzerUrl = buzzerWav();
+    alarmEl = new Audio(buzzerUrl);
     alarmEl.loop = true;
     alarmEl.preload = 'auto';
     alarmEl.setAttribute('playsinline', '');
@@ -114,8 +121,71 @@ export function unlockAudio() {
 
 export const audioReady = () => unlocked;
 
-async function playAlarm() {
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Play one clip to the end. 'ended' = played, 'blocked' = browser wants a tap, 'failed' = missing / can't decode. */
+function playClip(el: HTMLAudioElement, url: string): Promise<'ended' | 'blocked' | 'failed'> {
+  return new Promise((resolve) => {
+    const done = (r: 'ended' | 'blocked' | 'failed') => {
+      el.onended = null;
+      el.onerror = null;
+      resolve(r);
+    };
+    el.loop = false;
+    el.muted = false;
+    el.volume = 1;
+    el.onended = () => done('ended');
+    el.onerror = () => done('failed');
+    el.src = url;
+    el.play().then(
+      () => setBlocked(false),
+      (e: unknown) => done((e as { name?: string })?.name === 'NotAllowedError' ? 'blocked' : 'failed'),
+    );
+  });
+}
+
+function useBuzzer() {
+  voiceClips = [];
+  voiceRun++;
+  voiceRunning = false;
+  void playAlarm();
+}
+
+async function voiceLoop() {
+  if (voiceRunning) return;
+  voiceRunning = true;
+  const run = ++voiceRun;
   const el = element();
+  if ('vibrate' in navigator) navigator.vibrate?.([300, 120, 300]);
+  while (alarmWanted && run === voiceRun && voiceClips.length) {
+    for (const url of [...voiceClips]) {
+      if (!alarmWanted || run !== voiceRun) return;
+      const r = await playClip(el, url);
+      if (run !== voiceRun) return;
+      if (r === 'blocked') {
+        voiceRunning = false;
+        setBlocked(true); // the UI shows "tap to turn on sound"; the next tap restarts the voice
+        return;
+      }
+      if (r === 'failed') {
+        useBuzzer();
+        return;
+      }
+      await sleep(700);
+    }
+    await sleep(2500);
+  }
+  if (run === voiceRun) voiceRunning = false;
+}
+
+async function playAlarm() {
+  if (voiceClips.length) {
+    void voiceLoop();
+    return;
+  }
+  const el = element();
+  if (el.src !== buzzerUrl) el.src = buzzerUrl;
+  el.loop = true;
   el.muted = false;
   el.volume = 1;
   try {
@@ -131,14 +201,25 @@ async function playAlarm() {
   if ('vibrate' in navigator) navigator.vibrate?.([300, 120, 300, 120, 300]);
 }
 
-/** Loud, repeating buzzer until stopAlarm(). */
-export function startAlarm() {
+/** Spoken file for an expired item: slot like "hot_drip:ethiopian" or "espresso_hot", tank number only when the store has several. */
+export const expiredClip = (slot: string, tank: number | null) => `/voice/expired_${slot.replace(':', '_')}${tank ? `_t${tank}` : ''}.mp3`;
+
+/** Repeats until stopAlarm(): the voice clips in turn when given, otherwise the buzzer. Safe to call again with a new list. */
+export function startAlarm(clips: string[] = []) {
   alarmWanted = true;
+  voiceClips = clips;
+  if (!clips.length) {
+    voiceRun++;
+    voiceRunning = false;
+  }
   void playAlarm();
 }
 
 export function stopAlarm() {
   alarmWanted = false;
+  voiceClips = [];
+  voiceRun++;
+  voiceRunning = false;
   setBlocked(false);
   if (alarmEl && !alarmEl.paused) alarmEl.pause();
   if (alarmEl) alarmEl.currentTime = 0;
@@ -179,8 +260,8 @@ export function chime(kind: 'ready' | 'soon') {
   }
 }
 
-/** Plays the real alarm for ~2 seconds (from the More screen). */
+/** Plays the real expiry announcement once (from the More screen). */
 export function testSound() {
-  startAlarm(); // called straight from the tap, so the browser allows it
-  setTimeout(stopAlarm, 2100);
+  startAlarm([expiredClip('espresso', null)]); // called straight from the tap, so the browser allows it
+  setTimeout(stopAlarm, 7500);
 }

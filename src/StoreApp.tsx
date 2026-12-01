@@ -6,7 +6,7 @@ import { api, ApiError } from './lib/api';
 import { useI18n, fmt, slotLabel } from './lib/i18n';
 import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration, addDays, formatDay } from './lib/time';
 import { useWakeLock } from './lib/wakelock';
-import { unlockAudio, startAlarm, stopAlarm, chime, onSoundBlocked, resumeAlarmIfNeeded } from './lib/sound';
+import { unlockAudio, startAlarm, stopAlarm, chime, onSoundBlocked, resumeAlarmIfNeeded, expiredClip } from './lib/sound';
 import { haptic } from './lib/haptics';
 import { slotView, loadAcks, saveAcks, ls, lsSet, tankOf, type SlotView, type TankView } from './lib/board';
 import { Tile } from './components/Tile';
@@ -252,10 +252,12 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
   useEffect(() => onSoundBlocked(setSoundBlocked), []);
   // Start even before the "Tap to begin" screen is dismissed: if the browser blocks it,
   // the next tap anywhere starts it.
+  // one spoken announcement per expired item (tank number only when the store has several tanks)
+  const alarmClipsKey = alarming.map(({ v, tk }) => expiredClip(v.def.slot, multiTank(v) ? tk.tank : null)).join(',');
   useEffect(() => {
-    if (alarming.length) startAlarm();
+    if (alarmClipsKey) startAlarm(alarmClipsKey.split(','));
     else stopAlarm();
-  }, [alarming.length]);
+  }, [alarmClipsKey]);
 
   const ackAll = () => {
     haptic(20);
