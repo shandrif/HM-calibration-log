@@ -233,6 +233,18 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
       ),
     [views, acks, now, downs, store.na],
   );
+  // The Board tab carries a live ring: the most urgent timer (expired count when something has expired)
+  const dock = useMemo(() => {
+    if (alarming.length) return { state: 'expired' as const, p: 1, n: alarming.length };
+    let best: TankView | null = null;
+    for (const v of views) {
+      if (isNA(store.na, v.def.slot) || openDown(downs, v.def.slot)) continue;
+      for (const tk of v.tanks) {
+        if (tk.current && (tk.phase === 'brewing' || tk.phase === 'fresh' || tk.phase === 'soon') && (!best || tk.remaining < best.remaining)) best = tk;
+      }
+    }
+    return best ? { state: (best.phase === 'soon' ? 'soon' : 'running') as 'soon' | 'running', p: Math.min(1, Math.max(0, best.phase === 'brewing' ? best.progress : 1 - best.progress)), n: 0 } : null;
+  }, [alarming.length, views, store.na, downs]);
   // Sound needs a tap before browsers allow it: unlock on every tap anywhere (sign-in, gate, tiles…).
   useEffect(() => {
     const onTap = () => unlockAudio();
@@ -697,6 +709,16 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
             {icon}
             <span>{label}</span>
             {tab === k && <motion.span layoutId="tab-dot" className="tab-dot" transition={{ type: 'spring', duration: 0.35, bounce: 0.15 }} />}
+            {k === 'board' && dock && (
+              <>
+                <span
+                  className="tab-ring"
+                  aria-hidden
+                  style={{ '--p': dock.p, '--ring-c': dock.state === 'expired' ? 'var(--red)' : dock.state === 'soon' ? 'var(--tan-deep)' : 'var(--teal-deep)' } as React.CSSProperties}
+                />
+                {dock.n > 0 && <span className="tab-badge">{dock.n}</span>}
+              </>
+            )}
           </button>
         ))}
       </nav>

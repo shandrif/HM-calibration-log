@@ -5791,3 +5791,202 @@ summary:focus-visible {
   outline: 2px solid var(--teal-deep);
   outline-offset: 2px;
 }
+
+/* =====================================================================================
+   AMBER HEARTH
+   Palette from the free 21st.dev "Amber Hearth" theme (cream, burnt orange, sage), flat cards with
+   hairlines instead of frosted glass, and a dock-style tab bar whose Board tile carries a live ring
+   (layout idea from 21st.dev "Live Activity Dock"). Status colours keep their meaning:
+   sage = running, orange = expiring soon, red = expired.
+   ===================================================================================== */
+@property --p {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+:root {
+  --bg: #f7f3ee;
+  --surface: #ffffff;
+  --surface-2: #f1ebe3;
+  --ink: #1c1917;
+  --ink-2: #44403c;
+  --muted: #6f6a64;
+  --line: rgba(28, 25, 23, 0.1);
+  --accent: #d87943;
+  --accent-deep: #b4592a;
+  --tan: #f0c79e;
+  --tan-deep: #b4592a;
+  --teal: #8eb0ad;
+  --teal-deep: #527575;
+  --brew-bg: #e8f0ef;
+  --soon-bg: #fdeede;
+  --glass: #ffffff;
+  --glass-strong: #ffffff;
+  --glass-highlight: none;
+  --glass-rim: transparent;
+  --shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.06);
+  --shadow: 0 1px 2px rgba(28, 25, 23, 0.05), 0 8px 20px -10px rgba(28, 25, 23, 0.14), inset 0 0 0 1px var(--line);
+  --shadow-lg: 0 2px 6px rgba(28, 25, 23, 0.06), 0 20px 44px -18px rgba(28, 25, 23, 0.28), inset 0 0 0 1px var(--line);
+  --radius: 16px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #121113;
+    --surface: #1b191c;
+    --surface-2: #262327;
+    --ink: #ece7e1;
+    --ink-2: #cfc8c0;
+    --muted: #9b948c;
+    --line: rgba(236, 231, 225, 0.1);
+    --accent: #e78a53;
+    --accent-deep: #f0a070;
+    --tan: #fbcb97;
+    --tan-deep: #f0b47a;
+    --teal: #5f8787;
+    --teal-deep: #86b4b0;
+    --brew-bg: rgba(95, 135, 135, 0.22);
+    --soon-bg: rgba(231, 138, 83, 0.17);
+    --glass: #1b191c;
+    --glass-strong: #1b191c;
+    --glass-rim: transparent;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.6), inset 0 0 0 1px var(--line);
+    --shadow-lg: 0 24px 50px -16px rgba(0, 0, 0, 0.75), inset 0 0 0 1px var(--line);
+  }
+}
+.liquid-bg {
+  display: none;
+}
+body {
+  background: var(--bg);
+}
+.topbar,
+.admin-top {
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 1px 0 var(--line);
+}
+:root:not([data-theme='light']) .topbar,
+:root:not([data-theme='light']) .admin-top {
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+}
+.sheet {
+  background: var(--surface);
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root:not([data-theme='light']) .sheet {
+  background: var(--surface);
+}
+.sheet-overlay {
+  background: rgba(28, 25, 23, 0.4);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.tile {
+  background-image: none;
+  border-radius: 20px;
+}
+.tile[data-phase='expired']::before {
+  background: none;
+}
+.btn-primary,
+:root:not([data-theme='light']) .btn-primary,
+.chip[data-active],
+:root:not([data-theme='light']) .chip[data-active] {
+  background: var(--ink);
+  background-image: none;
+  color: var(--bg);
+  box-shadow: none;
+}
+.alarm-bar {
+  background: var(--red);
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+button:focus-visible,
+[role='switch']:focus-visible,
+a:focus-visible,
+summary:focus-visible {
+  outline-color: var(--accent);
+}
+
+/* ---------------------------------------------------------------- dock tab bar */
+@media (max-width: 999px), (orientation: portrait), (max-height: 599px) {
+  .tabbar {
+    width: min(440px, calc(100% - 32px));
+    height: 72px;
+    padding: 8px;
+    gap: 8px;
+  }
+}
+.tabbar {
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-lg);
+}
+:root:not([data-theme='light']) .tabbar {
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+}
+.tab {
+  border-radius: 18px;
+  gap: 3px;
+}
+.tab-dot {
+  border-radius: 18px;
+  background: var(--surface-2);
+  box-shadow: none;
+}
+:root:not([data-theme='light']) .tab-dot {
+  background: var(--surface-2);
+  box-shadow: none;
+}
+.tab[data-active] svg {
+  color: var(--accent-deep);
+}
+/* live ring: fills clockwise from the top like a clock, colour follows the status of the most urgent timer */
+.tab > span.tab-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  padding: 2px;
+  pointer-events: none;
+  background: conic-gradient(from 0deg, var(--ring-c) calc(var(--p) * 1turn), color-mix(in srgb, var(--ring-c) 16%, transparent) 0);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  transition: --p 700ms var(--ease-out);
+}
+.tab > span.tab-badge {
+  position: absolute;
+  z-index: 3;
+  top: 3px;
+  inset-inline-end: 10px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--red);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+/* landscape iPad: the bean row is one line, the expiry text has no room and is shown in the batch sheet */
+@media (min-width: 1000px) and (orientation: landscape) and (min-height: 600px) {
+  .bag-meta {
+    display: none;
+  }
+}
