@@ -39,7 +39,6 @@ export function MoreView({
   onSaveTanks,
   onSaveStaff,
   onSignOut,
-  onTestExpire,
 }: {
   store: StoreInfo;
   vapid: string;
@@ -48,8 +47,6 @@ export function MoreView({
   onSaveTanks: (tanks: Record<string, Tanks>, pin: string, force?: boolean) => Promise<boolean | { busy: string }>;
   onSaveStaff: (names: string[]) => Promise<string[] | null>;
   onSignOut: () => void;
-  /** Only passed for the test store: make running batches expire in N seconds. */
-  onTestExpire?: (seconds: number) => Promise<void>;
 }) {
   const { t, lang, setLang } = useI18n();
   const [pushState, setPushState] = useState<'unsupported' | 'ios-install' | 'blocked' | 'off' | 'on' | 'busy'>('off');
@@ -120,24 +117,6 @@ export function MoreView({
 
   return (
     <div className="more">
-      {onTestExpire && (
-        <section className="card">
-          <h2 className="card-title">{t.testToolsTitle}</h2>
-          <p className="card-text">{t.testToolsHelp}</p>
-          <div className="setting">
-            <span>{t.testExpire6}</span>
-            <button className="btn btn-ghost" onClick={() => void onTestExpire(360)}>
-              {t.testExpire6}
-            </button>
-          </div>
-          <div className="setting">
-            <span>{t.testExpire5}</span>
-            <button className="btn btn-ghost" onClick={() => void onTestExpire(5)}>
-              {t.testExpire5}
-            </button>
-          </div>
-        </section>
-      )}
       <section className="card">
         <h2 className="card-title">
           <IconBell /> {t.alarmHelpTitle}

@@ -445,41 +445,6 @@ app.put('/api/beans', requireStore, async (c) => {
   return c.json({ beans });
 });
 
-/**
- * Testing only: the Riyadh, Aqiq store can make its running batches expire in 5 s or 6 min to hear the expiry announcement.
- * Every other store is refused. Brewing batches are marked ready first so the new expiry is always after the brew.
- */
-const TEST_STORE_CODE = 'RIY002';
-app.post('/api/test/expire', requireStore, async (c) => {
-  const store = c.get('store');
-  if (store.code !== TEST_STORE_CODE) return err(c, 403, 'not_allowed');
-  const { seconds } = await readBody<{ seconds?: number }>(c);
-  if (seconds !== 5 && seconds !== 360) return err(c, 400, 'bad_seconds');
-  const now = Date.now();
-  const x = now + seconds * 1000;
-  const today = dayKey(now, tz(c.env));
-  const running = `json_extract(j.value, '$.v') IS NULL AND json_extract(j.value, '$.e') IS NULL AND json_extract(j.value, '$.x') > ?3`;
-  const days = [today, prevDayKey(today)];
-  let changed = 0;
-  for (const day of days) {
-    const n = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM days d, json_each(d.batches) j WHERE d.store_id = ?1 AND d.day = ?2 AND ${running}`)
-      .bind(store.id, day, now)
-      .first<{ n: number }>();
-    if (!n?.n) continue;
-    await c.env.DB.prepare(
-      `UPDATE days SET batches = (
-         SELECT json_group_array(json(CASE WHEN ${running}
-           THEN json_set(j.value, '$.x', ?4, '$.r', MIN(COALESCE(json_extract(j.value, '$.r'), ?3), ?3)) ELSE j.value END))
-         FROM (SELECT value FROM json_each(days.batches) ORDER BY key) j)
-       WHERE store_id = ?1 AND day = ?2`,
-    )
-      .bind(store.id, day, now, x)
-      .run();
-    changed += n.n;
-  }
-  return c.json({ changed, now, x });
-});
-
 /** Store changes its number of drip tanks; the store PIN is required (same lock-out as sign-in). */
 app.put('/api/tanks', requireStore, async (c) => {
   const store = c.get('store');
