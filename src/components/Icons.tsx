@@ -4,6 +4,8 @@ export const IconLog = () => (<svg {...P}><path d="M8 6h13M8 12h13M8 18h13" /><c
 export const IconMore = () => (<svg {...P}><circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" /></svg>);
 export const IconBell = () => (<svg {...P}><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>);
 export const IconBellOff = () => (<svg {...P}><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5" /><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /><path d="m2 2 20 20" /></svg>);
+export const IconVolume = () => (<svg {...P}><path d="M11 5 6 9H2v6h4l5 4z" /><path d="M15.5 8.5a5 5 0 0 1 0 7" /><path d="M19 5a10 10 0 0 1 0 14" /></svg>);
+export const IconAlert = () => (<svg {...P}><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>);
 export const IconPlus = () => (<svg {...P}><path d="M12 5v14M5 12h14" /></svg>);
 export const IconMinus = () => (<svg {...P}><path d="M5 12h14" /></svg>);
 export const IconChevron = ({ dir = 'down' }: { dir?: 'up' | 'down' | 'left' | 'right' }) => {

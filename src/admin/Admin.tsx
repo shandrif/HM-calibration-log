@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import { adminApi, ApiError, type AdminOverview, type AdminStore } from '../lib/api';
 import { Logo } from '../components/Logo';
+import { IconAlert } from '../components/Icons';
 import { Sheet } from '../components/Sheet';
 import { LogView } from '../components/LogView';
 import { getFix } from '../lib/geo';
@@ -324,7 +325,7 @@ function Usage({ data, onRefresh }: { data: AdminOverview; onRefresh: () => void
       </div>
       {hot.length > 0 && (
         <div className="warn" role="alert">
-          ⚠️ {hot.map((h) => h.label).join(', ')} {hot.length > 1 ? 'are' : 'is'} above {Math.round(data.warnAt * 100)}% of the free limit. Plan the move to Workers Paid ($5/month).
+          <IconAlert /> {hot.map((h) => h.label).join(', ')} {hot.length > 1 ? 'are' : 'is'} above {Math.round(data.warnAt * 100)}% of the free limit. Plan the move to Workers Paid ($5/month).
         </div>
       )}
       {!data.analyticsConfigured ? (

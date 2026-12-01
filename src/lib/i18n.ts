@@ -339,7 +339,7 @@ const en = {
   storeTime: 'All times are store time',
   alarmHelpTitle: 'How alarms work',
   alarmHelp:
-    'The loud buzzer plays while this page is open. Keep this screen on the bar with the volume up. With notifications on, you also get an alert when the page is closed (normal notification sound).',
+    'When an item expires, this page announces it by voice and repeats until you tap Stop alarm. Keep this screen on the bar with the volume up. With notifications on, you also get an alert when the page is closed (normal notification sound).',
   ml: 'ml',
   version: 'Version',
 };
@@ -683,7 +683,7 @@ const ar: Strings = {
   storeTime: 'جميع الأوقات بتوقيت الفرع',
   alarmHelpTitle: 'كيف تعمل التنبيهات',
   alarmHelp:
-    'يعمل الجرس العالي ما دامت هذه الصفحة مفتوحة. اترك الشاشة عند البار مع رفع الصوت. عند تفعيل الإشعارات يصلك تنبيه أيضًا والصفحة مغلقة (بصوت الإشعار العادي).',
+    'عند انتهاء صلاحية أي صنف تعلن هذه الصفحة عنه بالصوت وتكرر الإعلان حتى تضغط إيقاف التنبيه. اترك الشاشة عند البار مع رفع الصوت. عند تفعيل الإشعارات يصلك تنبيه أيضًا والصفحة مغلقة (بصوت الإشعار العادي).',
   ml: 'مل',
   version: 'الإصدار',
 };

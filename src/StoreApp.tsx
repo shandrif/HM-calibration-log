@@ -15,7 +15,7 @@ import { Sheet } from './components/Sheet';
 import { DatePanel } from './components/DatePanel';
 import { DoseStepper } from './components/DoseStepper';
 import { Logo } from './components/Logo';
-import { IconBoard, IconLog, IconMore, IconBell, IconPlus, IconUser, IconMinus, IconChevron } from './components/Icons';
+import { IconBoard, IconLog, IconMore, IconBell, IconPlus, IconUser, IconMinus, IconChevron, IconVolume } from './components/Icons';
 import { LoginView } from './components/LoginView';
 import { LogView } from './components/LogView';
 import { GrindCard, GrindSheet, type CheckInput } from './components/GrindCheck';
@@ -562,7 +562,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
             </span>
             {soundBlocked ? (
               <button className="btn btn-light alarm-sound" onClick={() => unlockAudio()}>
-                🔊 {t.tapForSound}
+                <IconVolume /> {t.tapForSound}
               </button>
             ) : (
               <button className="btn btn-light" onClick={ackAll}>
