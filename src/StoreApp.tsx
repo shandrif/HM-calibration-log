@@ -452,6 +452,21 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
     }
   };
 
+  // Test store only (server enforces it too): make running batches expire in 5 s / 6 min to hear the expiry announcement
+  const testExpire = async (seconds: number) => {
+    try {
+      const r = await api.testExpire(seconds);
+      if (!r.changed) return void toast(t.testNoBatch);
+      setBatches((all) => all.map((b) => (!b.v && !b.e && b.x > r.now ? { ...b, x: r.x, r: Math.min(b.r, r.now) } : b)));
+      const none = new Set<string>(); // an earlier "Stop alarm" must not silence the test
+      setAcks(none);
+      saveAcks(none);
+      toast.success(seconds < 60 ? t.testSet5 : t.testSet6);
+    } catch (e) {
+      handleError(e);
+    }
+  };
+
   // ---------------------------------------------------------------- bean batches
   const [beanSheet, setBeanSheet] = useState<null | { bean: BeanKey; then?: () => void; expired?: boolean }>(null);
   const [skippedBeans, setSkippedBeans] = useState<Set<BeanKey>>(new Set());
@@ -648,6 +663,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
             {tab === 'log' && <LogView store={store} fetchDay={(d) => api.log(d)} fetchDays={() => api.logDays()} liveBatches={batches} liveChecks={checks} liveDowns={downs} onAuthError={onAuthError} />}
             {tab === 'more' && (
               <MoreView
+                onTestExpire={store.code === 'RIY002' ? testExpire : undefined}
                 store={store}
                 vapid={vapid}
                 awake={awake}
