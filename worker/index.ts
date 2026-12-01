@@ -40,7 +40,7 @@ import {
 import { signToken, verifyToken, hashPin, randomId, safeEqual } from './lib/crypto';
 import { checkGeofence, type Fix } from './lib/geo';
 import { sendTickle } from './lib/push';
-import { fetchUsage, FREE_LIMITS, WARN_AT, type UsageSnapshot } from './lib/usage';
+import { fetchUsage, planLimits, WARN_AT, type UsageSnapshot } from './lib/usage';
 
 export interface Env {
   DB: D1Database;
@@ -53,6 +53,8 @@ export interface Env {
   ADMIN_PASSWORD: string;
   VAPID_PRIVATE_JWK?: string;
   ANALYTICS_TOKEN?: string;
+  /** Cloudflare plan for the usage card: "paid" (Workers Paid, monthly allowance) or "free" (daily limits). */
+  PLAN?: string;
   /** Testing only: comma-separated store codes whose hot drip expires 4 min after brewing. */
   FAST_HOT_DRIP_STORES?: string;
 }
@@ -672,14 +674,20 @@ app.get('/api/admin/overview', requireAdmin, async (c) => {
       .all(),
     c.env.DB.prepare(`SELECT v FROM meta WHERE k = 'usage'`).first<{ v: string }>(),
   ]);
-  const usage = safeJson<UsageSnapshot | null>(usageRow?.v, null);
+  const limits = planLimits(c.env.PLAN);
+  let usage = safeJson<UsageSnapshot | null>(usageRow?.v, null);
+  // a reading taken for another plan period (e.g. the old daily free-tier one) is replaced right away
+  if (usage && (usage.period ?? 'day') !== limits.period) {
+    usage = null;
+    if (c.env.ANALYTICS_TOKEN && c.env.ACCOUNT_ID) c.executionCtx.waitUntil(refreshUsage(c.env).then(() => undefined));
+  }
   return c.json({
     now,
     today,
     stores: stores.results,
     stats: stats.results,
     usage,
-    limits: FREE_LIMITS,
+    limits,
     warnAt: WARN_AT,
     analyticsConfigured: Boolean(c.env.ANALYTICS_TOKEN && c.env.ACCOUNT_ID),
   });
@@ -947,7 +955,7 @@ app.all('/api/*', (c) => err(c, 404, 'not_found'));
 // ---------------------------------------------------------------- scheduled jobs
 
 async function refreshUsage(env: Env): Promise<UsageSnapshot> {
-  const snap = await fetchUsage(env.ACCOUNT_ID!, env.ANALYTICS_TOKEN!);
+  const snap = await fetchUsage(env.ACCOUNT_ID!, env.ANALYTICS_TOKEN!, planLimits(env.PLAN).period);
   await env.DB.prepare(`INSERT INTO meta (k, v) VALUES ('usage', ?1) ON CONFLICT (k) DO UPDATE SET v = excluded.v`)
     .bind(JSON.stringify(snap))
     .run();

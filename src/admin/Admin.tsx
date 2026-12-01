@@ -293,11 +293,13 @@ function toInfo(s: AdminStore): StoreInfo {
 
 function Usage({ data, onRefresh }: { data: AdminOverview; onRefresh: () => void }) {
   const u = data.usage;
+  const paid = data.limits.plan === 'paid';
+  const when = data.limits.period === 'month' ? 'this month' : 'today';
   const rows = u
     ? [
-        { label: 'Requests today (whole account)', used: u.requests, limit: data.limits.requests, fmt: (n: number) => n.toLocaleString() },
-        { label: 'Database rows written today', used: u.rowsWritten, limit: data.limits.rowsWritten, fmt: (n: number) => n.toLocaleString() },
-        { label: 'Database rows read today', used: u.rowsRead, limit: data.limits.rowsRead, fmt: (n: number) => n.toLocaleString() },
+        { label: `Requests ${when} (whole account)`, used: u.requests, limit: data.limits.requests, fmt: (n: number) => n.toLocaleString() },
+        { label: `Database rows written ${when}`, used: u.rowsWritten, limit: data.limits.rowsWritten, fmt: (n: number) => n.toLocaleString() },
+        { label: `Database rows read ${when}`, used: u.rowsRead, limit: data.limits.rowsRead, fmt: (n: number) => n.toLocaleString() },
         { label: 'Database storage', used: u.storageBytes, limit: data.limits.storageBytes, fmt: (n: number) => `${(n / 1024 ** 2).toFixed(1)} MB` },
       ]
     : [];
@@ -305,7 +307,7 @@ function Usage({ data, onRefresh }: { data: AdminOverview; onRefresh: () => void
   return (
     <section className="card">
       <div className="admin-row">
-        <h2 className="card-title">Free-tier usage</h2>
+        <h2 className="card-title">{paid ? 'Usage this month · Workers Paid' : 'Free-tier usage'}</h2>
         {data.analyticsConfigured && (
           <button
             className="btn btn-ghost"
@@ -324,7 +326,8 @@ function Usage({ data, onRefresh }: { data: AdminOverview; onRefresh: () => void
       </div>
       {hot.length > 0 && (
         <div className="warn" role="alert">
-          ⚠️ {hot.map((h) => h.label).join(', ')} {hot.length > 1 ? 'are' : 'is'} above {Math.round(data.warnAt * 100)}% of the free limit. Plan the move to Workers Paid ($5/month).
+          ⚠️ {hot.map((h) => h.label).join(', ')} {hot.length > 1 ? 'are' : 'is'} above {Math.round(data.warnAt * 100)}%{' '}
+          {paid ? 'of what the plan includes this month. Usage above it is billed as extra; nothing stops working.' : 'of the free limit. Plan the move to Workers Paid ($5/month).'}
         </div>
       )}
       {!data.analyticsConfigured ? (
@@ -354,7 +357,10 @@ function Usage({ data, onRefresh }: { data: AdminOverview; onRefresh: () => void
             })}
           </div>
           <p className="footnote">
-            Limits reset daily at 03:00 store time (00:00 UTC). Checked {shortDuration(Date.now() - u.at, 'min')} ago.
+            {paid
+              ? 'Workers Paid: the included amounts are per month (counted from the 1st, UTC); above them Cloudflare bills the extra and the app keeps working.'
+              : 'Limits reset daily at 03:00 store time (00:00 UTC).'}{' '}
+            Checked {shortDuration(Date.now() - u.at, 'min')} ago.
           </p>
         </>
       )}

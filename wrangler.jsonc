@@ -26,6 +26,8 @@
   "vars": {
     "TZ_OFFSET_MIN": "180",
     "RETENTION_DAYS": "92",
+    // Cloudflare plan shown on the admin usage card: "paid" (Workers Paid) or "free"
+    "PLAN": "paid",
     "VAPID_PUBLIC_KEY": "BDcw7NDvaV8UxHaxS96n3bYY4XD5mtSvJMhxPuS5QinrXtCPQlrDqOnPooYsLWT8CUhVjPuLBgl2-kv7a8tuyJY",
     "PUBLIC_ORIGIN": "https://calibration.hmreport.com"
   }

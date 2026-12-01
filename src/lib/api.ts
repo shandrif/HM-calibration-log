@@ -159,6 +159,7 @@ export interface AdminOverview {
   usage: null | {
     at: number;
     day: string;
+    period?: 'day' | 'month';
     requests: number;
     rowsRead: number;
     rowsWritten: number;
@@ -166,7 +167,7 @@ export interface AdminOverview {
     byScript: Record<string, number>;
     error?: string;
   };
-  limits: { requests: number; rowsRead: number; rowsWritten: number; storageBytes: number };
+  limits: { plan: 'free' | 'paid'; period: 'day' | 'month'; requests: number; rowsRead: number; rowsWritten: number; storageBytes: number };
   warnAt: number;
   analyticsConfigured: boolean;
 }
