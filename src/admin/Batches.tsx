@@ -285,12 +285,12 @@ export function BatchesPanel({ stores, today }: { stores: AdminStore[]; today: s
         <div className="batch-table">
           <div className="batch-tr batch-th">
             <span>Batch</span>
-            <span>Stores</span>
+            <span className="num">Stores</span>
             <span className="num">Calibr.</span>
             <span className="num">Waste</span>
             <span className="num">Per calibr.</span>
-            <span>Grinder (avg)</span>
-            <span>Used</span>
+            <span className="num">Grinder (avg)</span>
+            <span className="num">Used</span>
           </div>
           {batches.map((a, i) => (
             <motion.button
@@ -310,7 +310,7 @@ export function BatchesPanel({ stores, today }: { stores: AdminStore[]; today: s
                   )}
                 </small>
               </span>
-              <span>{a.stores.size}</span>
+              <span className="num">{a.stores.size}</span>
               <span className="num">{a.logs}</span>
               <span className="num">{a.bean === 'espresso' ? formatGrams(a.wg) : G(a.ml)}</span>
               <span className="num">

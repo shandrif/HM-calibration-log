@@ -4960,9 +4960,16 @@ button.batch-tr:hover {
   font-weight: 700;
 }
 .ca-done {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  /* bar and number on one line so the row lines up with the other columns */
+  display: grid;
+  grid-template-columns: minmax(40px, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.ca-done > .num {
+  min-width: 72px;
+  text-align: end;
+  white-space: nowrap;
 }
 .ca-bar {
   height: 6px;
@@ -5690,4 +5697,145 @@ button.batch-tr:hover {
 .tank-change-on {
   color: var(--teal-deep, #2b8a74);
   font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- admin: aligned layout */
+/* header content lines up with the page content below it */
+.admin-top {
+  padding-inline: max(16px, calc((100% - 1280px) / 2 + 16px));
+}
+.admin-top .topbar-title {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+.admin .footnote {
+  text-align: start;
+  margin: 12px 0 0;
+}
+/* title left, search grows, buttons right */
+.admin .admin-row .admin-search {
+  flex: 1 1 220px;
+  max-width: 340px;
+}
+@media (max-width: 640px) {
+  .admin .admin-row .card-title {
+    flex-basis: 100%;
+  }
+  .admin .admin-row .admin-search {
+    max-width: none;
+    flex-basis: 100%;
+  }
+  .admin .admin-row .btn {
+    flex: 1 1 auto;
+  }
+}
+/* filters: equal columns */
+.admin .filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+}
+.admin .filters .select {
+  width: 100%;
+  min-width: 0;
+}
+/* usage meters: equal columns that fill the card */
+.admin .meters {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 20px;
+}
+@media (max-width: 900px) {
+  .admin .meters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .admin .meters {
+    grid-template-columns: 1fr;
+  }
+}
+.admin .meter-head {
+  gap: 8px;
+  align-items: baseline;
+}
+.admin .meter-head span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* store cards: every card has the same rows, one line each, buttons on the bottom edge */
+.store-card {
+  gap: 4px;
+}
+.store-card > * {
+  min-width: 0;
+}
+.store-card-head {
+  gap: 8px;
+  margin-bottom: 2px;
+}
+.store-code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.store-card-head .status-chip {
+  flex: none;
+}
+.store-name,
+.store-name-ar,
+.store-people > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.store-name-ar {
+  text-align: right;
+}
+.store-people {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+}
+.store-meta {
+  flex-wrap: nowrap;
+  overflow: hidden;
+  white-space: nowrap;
+  margin: 4px 0 8px;
+}
+.store-card .btn-row {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.store-card .btn-row .btn {
+  width: 100%;
+}
+/* titles with a muted note: the note follows the title and wraps under it on phones */
+.admin .card-title {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+/* admin tabs: one line each; scroll sideways on a narrow phone instead of breaking words */
+.admin-tabs {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.admin-tabs::-webkit-scrollbar {
+  display: none;
+}
+.admin-tabs button {
+  flex: none;
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .admin-tabs button {
+    padding: 0 12px;
+    font-size: 14px;
+  }
 }

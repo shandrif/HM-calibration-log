@@ -187,15 +187,17 @@ export function Admin() {
                       </span>
                       )}
                     </div>
-                    <div className="store-name">{s.name}</div>
-                    {s.name_ar && <div className="store-name-ar" dir="rtl">{s.name_ar}</div>}
-                    {(s.city || s.area_manager) && (
-                      <div className="store-people">
-                        {s.city && <span>{s.city}</span>}
-                        {s.area_manager && <span>AM: {titleCase(s.area_manager)}</span>}
-                        {s.rom && <span>ROM: {titleCase(s.rom)}</span>}
-                      </div>
-                    )}
+                    <div className="store-name" title={s.name}>{s.name}</div>
+                    <div className="store-name-ar" dir="rtl" title={s.name_ar || undefined}>
+                      {s.name_ar || '\u00a0'}
+                    </div>
+                    <div className="store-people">
+                      <span title={[s.city, s.area_manager && `AM: ${titleCase(s.area_manager)}`].filter(Boolean).join(' · ')}>
+                        {s.city || '—'}
+                        {s.area_manager && <> · AM: {titleCase(s.area_manager)}</>}
+                      </span>
+                      <span title={s.rom ? `ROM: ${titleCase(s.rom)}` : undefined}>{s.rom ? `ROM: ${titleCase(s.rom)}` : '\u00a0'}</span>
+                    </div>
                     <div className="store-meta">
                       <span>{st?.logs ?? 0} logs</span>
                       <span>{formatGrams(dripTenths(st?.discarded_ml ?? 0))} drip discarded</span>
@@ -297,9 +299,9 @@ function Usage({ data, onRefresh }: { data: AdminOverview; onRefresh: () => void
   const when = data.limits.period === 'month' ? 'this month' : 'today';
   const rows = u
     ? [
-        { label: `Requests ${when} (whole account)`, used: u.requests, limit: data.limits.requests, fmt: (n: number) => n.toLocaleString() },
-        { label: `Database rows written ${when}`, used: u.rowsWritten, limit: data.limits.rowsWritten, fmt: (n: number) => n.toLocaleString() },
-        { label: `Database rows read ${when}`, used: u.rowsRead, limit: data.limits.rowsRead, fmt: (n: number) => n.toLocaleString() },
+        { label: 'Requests', used: u.requests, limit: data.limits.requests, fmt: (n: number) => n.toLocaleString() },
+        { label: 'Database rows written', used: u.rowsWritten, limit: data.limits.rowsWritten, fmt: (n: number) => n.toLocaleString() },
+        { label: 'Database rows read', used: u.rowsRead, limit: data.limits.rowsRead, fmt: (n: number) => n.toLocaleString() },
         { label: 'Database storage', used: u.storageBytes, limit: data.limits.storageBytes, fmt: (n: number) => `${(n / 1024 ** 2).toFixed(1)} MB` },
       ]
     : [];
@@ -307,7 +309,10 @@ function Usage({ data, onRefresh }: { data: AdminOverview; onRefresh: () => void
   return (
     <section className="card">
       <div className="admin-row">
-        <h2 className="card-title">{paid ? 'Usage this month · Workers Paid' : 'Free-tier usage'}</h2>
+        <h2 className="card-title">
+          {paid ? 'Usage this month' : 'Free-tier usage'}{' '}
+          <span className="muted small">{paid ? 'Workers Paid · whole account' : `whole account · ${when}`}</span>
+        </h2>
         {data.analyticsConfigured && (
           <button
             className="btn btn-ghost"
