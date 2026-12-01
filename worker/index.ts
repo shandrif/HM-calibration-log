@@ -345,14 +345,14 @@ app.post('/api/batches', requireStore, async (c) => {
 });
 
 /** Update one field of a batch inside the day row, atomically in SQL. */
-async function patchBatch(env: Env, storeId: number, day: string, id: string, field: 'v' | 'dl', value: number, guard: string) {
+async function patchBatch(env: Env, storeId: number, day: string, id: string, field: 'v' | 'dl' | 'e', value: number, guard: string) {
   const res = await env.DB.prepare(
     `UPDATE days SET batches = json_set(batches,
         '$[' || (SELECT j.key FROM json_each(days.batches) j WHERE json_extract(j.value, '$.id') = ?3) || '].${field}', ?4)
      WHERE day = ?1 AND store_id = ?2
        AND EXISTS (SELECT 1 FROM json_each(days.batches) j WHERE json_extract(j.value, '$.id') = ?3 AND ${guard})`,
   )
-    .bind(day, storeId, id, value, Date.now())
+    .bind(...[day, storeId, id, value, Date.now()].slice(0, guard.includes('?5') ? 5 : 4))
     .run();
   return res.meta.changes > 0;
 }
@@ -371,8 +371,9 @@ app.post('/api/batches/:id/discard', requireStore, async (c) => {
   const { day, ml } = await readBody<{ day?: string; ml?: number }>(c);
   if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return err(c, 400, 'bad_day');
   if (!isValidDiscard(ml)) return err(c, 400, 'bad_amount');
-  // Allowed for 30 minutes after the batch started.
-  const ok = await patchBatch(c.env, store.id, day, c.req.param('id') ?? '', 'dl', ml, `json_extract(j.value, '$.t') > ?5 - 1800000`);
+  // Allowed for 30 minutes after the batch started, or 15 minutes after its tank was emptied.
+  const ok = await patchBatch(c.env, store.id, day, c.req.param('id') ?? '', 'dl', ml,
+    `(json_extract(j.value, '$.t') > ?5 - 1800000 OR json_extract(j.value, '$.e') > ?5 - 900000)`);
   return ok ? c.json({ ok: true }) : err(c, 409, 'too_late');
 });
 
@@ -407,6 +408,16 @@ app.post('/api/batches/:id/shots', requireStore, async (c) => {
   return c.json({ now, batch: b });
 });
 
+/** Reset a tank to 00:00: its batch ends now and is logged as emptied (one row written). */
+app.post('/api/batches/:id/empty', requireStore, async (c) => {
+  const store = c.get('store');
+  const { day } = await readBody<{ day?: string }>(c);
+  if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return err(c, 400, 'bad_day');
+  const now = Date.now();
+  const ok = await patchBatch(c.env, store.id, day, c.req.param('id') ?? '', 'e', now, `json_extract(j.value, '$.v') IS NULL AND json_extract(j.value, '$.e') IS NULL`);
+  return ok ? c.json({ ok: true, e: now }) : err(c, 409, 'cannot_empty');
+});
+
 /** Change the current batch (lot) number of one bean for this store. */
 app.put('/api/beans', requireStore, async (c) => {
   const store = c.get('store');
@@ -436,7 +447,7 @@ app.put('/api/beans', requireStore, async (c) => {
 /** Store changes its number of drip tanks; the store PIN is required (same lock-out as sign-in). */
 app.put('/api/tanks', requireStore, async (c) => {
   const store = c.get('store');
-  const b = await readBody<{ tanks?: Record<string, number>; pin?: string }>(c);
+  const b = await readBody<{ tanks?: Record<string, number>; pin?: string; force?: boolean }>(c);
   const now = Date.now();
   if (store.locked_until > now) return err(c, 429, 'locked', { until: store.locked_until });
   const hash = await hashPin(String(b.pin ?? '').trim(), store.pin_salt, c.env.SESSION_SECRET);
@@ -451,8 +462,10 @@ app.put('/api/tanks', requireStore, async (c) => {
   for (const [k, v] of Object.entries(t)) if (!/^(hot|iced)_drip:(ethiopian|brazilian)$/.test(k) || !Number.isInteger(v) || v < 1 || v > MAX_TANKS) return err(c, 400, 'bad_tanks');
   // a tank that still has coffee running cannot be removed
   const batches = await batchesFor(c.env, store.id, todayAndYesterday(c.env, now));
-  const busy = batches.find((x) => !x.v && x.x > now && x.s.includes('_drip') && (x.k ?? 1) > tanksFor(t, x.s));
-  if (busy) return err(c, 409, 'tank_in_use', { slot: busy.s, tank: busy.k ?? 1 });
+  const busy = batches.filter((x) => !x.v && !x.e && x.x > now && x.s.includes('_drip') && (x.k ?? 1) > tanksFor(t, x.s));
+  // a removed tank that still has coffee: ask first; once confirmed its batch ends now (logged as emptied)
+  if (busy.length && !b.force) return err(c, 409, 'tank_in_use', { slot: busy[0].s, tank: busy[0].k ?? 1, busy: [...new Set(busy.map((x) => `${x.s}#${x.k ?? 1}`))].map((v) => ({ slot: v.split('#')[0], tank: Number(v.split('#')[1]) })) });
+  for (const x of busy) await patchBatch(c.env, store.id, dayKey(x.t, tz(c.env)), x.id, 'e', now, `json_extract(j.value, '$.e') IS NULL`);
   await c.env.DB.prepare('UPDATE stores SET tanks = ?1, fail_count = 0 WHERE id = ?2').bind(JSON.stringify(t), store.id).run();
   return c.json({ tanks: t });
 });
@@ -975,6 +988,7 @@ async function sendExpiryPushes(env: Env, scheduled: number) {
      WHERE d.day IN (?1, ?2)
        AND json_extract(j.value, '$.x') > ?3 AND json_extract(j.value, '$.x') <= ?4
        AND json_extract(j.value, '$.v') IS NULL
+       AND json_extract(j.value, '$.e') IS NULL
        AND NOT EXISTS (
          SELECT 1 FROM json_each(d.batches) k
          WHERE json_extract(k.value, '$.s') = json_extract(j.value, '$.s')

@@ -338,9 +338,9 @@ function LogSections({ batches, now, tanks }: { batches: Batch[]; now: number; t
                   const l = slotLabel(t, b.s);
                   const outcome = batchOutcome(b, batches, now);
                   const latest = latestIds.has(b.id);
-                  const statusKey = b.v ? 'voided' : latest ? (outcome === 'expired' ? 'expired' : 'latest') : outcome;
+                  const statusKey = b.v ? 'voided' : outcome === 'emptied' ? 'emptied' : latest ? (outcome === 'expired' ? 'expired' : 'latest') : outcome;
                   const statusLabel =
-                    statusKey === 'voided' ? t.voided : statusKey === 'latest' ? t.latest : statusKey === 'expired' ? t.expired : statusKey === 'replaced' ? t.replaced : t.done;
+                    statusKey === 'voided' ? t.voided : statusKey === 'emptied' ? t.emptied : statusKey === 'latest' ? t.latest : statusKey === 'expired' ? t.expired : statusKey === 'replaced' ? t.replaced : t.done;
                   return (
                     <motion.div
                       key={b.id}

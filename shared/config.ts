@@ -116,6 +116,7 @@ export interface Batch {
   v?: number; // voided at
   m?: number; // distance from store (m) when logged
   nl?: 1; // logged without a location (device did not share it)
+  e?: number; // tank emptied (reset to 00:00) at this time: the batch ends early
 }
 
 /** Beans that carry a batch (lot) number. Hot and cold espresso share one espresso batch;

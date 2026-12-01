@@ -28,7 +28,8 @@ const STALE_MS = 6 * 3600 * 1000;
 export const tankOf = (b: Batch) => b.k ?? 1;
 
 function phaseOf(def: SlotDef, b: Batch | undefined, now: number, tank: number): TankView {
-  if (!b || now - b.x > STALE_MS) return { tank, phase: 'none', remaining: 0, progress: 0 };
+  // an emptied tank (reset to 00:00) is empty again
+  if (!b || b.e || now - b.x > STALE_MS) return { tank, phase: 'none', remaining: 0, progress: 0 };
   if (def.kind === 'drip' && now < b.r) return { tank, current: b, phase: 'brewing', remaining: b.r - now, progress: (now - b.t) / Math.max(1, b.r - b.t) };
   const left = b.x - now;
   if (left <= 0) return { tank, current: b, phase: 'expired', remaining: left, progress: 1 };
@@ -52,14 +53,15 @@ export function slotView(def: SlotDef, batches: Batch[], now: number, tankCount 
   // the big timer follows the most urgent tank: expired first, then whichever runs out soonest
   const active = tanks.filter((x) => x.phase !== 'none');
   const urgent = active.sort((a, b) => URGENCY[a.phase] - URGENCY[b.phase] || a.remaining - b.remaining)[0];
-  const latest = live[0] && now - live[0].x <= STALE_MS ? live[0] : undefined;
+  const latest = live[0] && !live[0].e && now - live[0].x <= STALE_MS ? live[0] : undefined;
   if (!urgent) return { def, phase: 'none', remaining: 0, progress: 0, tanks, latest };
   return { def, current: urgent.current, phase: urgent.phase, remaining: urgent.remaining, progress: urgent.progress, tanks, latest };
 }
 
 /** Final status of a batch for the log/PDF. "Replaced" only when a newer batch went into the same tank. */
-export function batchOutcome(b: Batch, all: Batch[], now: number): 'voided' | 'replaced' | 'expired' | 'active' {
+export function batchOutcome(b: Batch, all: Batch[], now: number): 'voided' | 'emptied' | 'replaced' | 'expired' | 'active' {
   if (b.v) return 'voided';
+  if (b.e && b.e < b.x) return 'emptied';
   const next = all.find((o) => o.s === b.s && tankOf(o) === tankOf(b) && !o.v && o.t > b.t);
   if (next && next.t < b.x) return 'replaced';
   if (now >= b.x) return 'expired';

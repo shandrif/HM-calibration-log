@@ -15,6 +15,7 @@ interface Props {
   onPower?: () => void;
   na?: boolean;
   onNA?: () => void;
+  onResetTank?: (tk: TankView) => void;
   onShot?: () => void;
   busy: boolean;
   onPrimary: () => void;
@@ -22,7 +23,7 @@ interface Props {
   onMenu: () => void;
 }
 
-export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, onPower, onShot, na, onNA, busy, onPrimary, onUndo, onMenu }: Props) {
+export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, onPower, onShot, na, onNA, onResetTank, busy, onPrimary, onUndo, onMenu }: Props) {
   const { t } = useI18n();
   const { def, current, phase, latest } = view;
   const { item } = slotLabel(t, def.slot);
@@ -161,6 +162,11 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, on
                     ? '+' + countdown(-tk.remaining)
                     : countdown(tk.remaining)}
               </span>
+              {onResetTank && tk.phase !== 'none' && (
+                <button className="tank-reset" onClick={() => onResetTank(tk)} aria-label={`${t.resetTank} ${tk.tank}`} title={t.resetTank}>
+                  ↺
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -179,6 +185,11 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, on
               </span>
             )}
             <span className="tile-by">{current.n}</span>
+            {onResetTank && !multiTank && def.kind === 'drip' && view.tanks[0] && (
+              <button className="tank-reset tank-reset-single" onClick={() => onResetTank(view.tanks[0])} aria-label={t.resetTank}>
+                ↺ {t.resetTank}
+              </button>
+            )}
           </>
         ) : (
           <span>&nbsp;</span>

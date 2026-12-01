@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { type StoreInfo, tanksFor, MAX_TANKS, isNA } from '../../shared/config';
 import { api } from '../lib/api';
-import { useI18n, slotLabel } from '../lib/i18n';
+import { useI18n, fmt, slotLabel } from '../lib/i18n';
 import { Sheet } from './Sheet';
 import { testSound } from '../lib/sound';
 import { IconBell, IconGlobe, IconX, IconPlus, IconMinus } from './Icons';
@@ -44,7 +44,7 @@ export function MoreView({
   vapid: string;
   awake: boolean;
   geoStatus: string;
-  onSaveTanks: (tanks: Record<string, number>, pin: string) => Promise<boolean>;
+  onSaveTanks: (tanks: Record<string, number>, pin: string, force?: boolean) => Promise<boolean | { busy: string }>;
   onSaveStaff: (names: string[]) => Promise<string[] | null>;
   onSignOut: () => void;
 }) {
@@ -224,23 +224,30 @@ export function MoreView({
 const DRIP_SLOTS = ['hot_drip:ethiopian', 'hot_drip:brazilian', 'iced_drip:ethiopian', 'iced_drip:brazilian'];
 
 /** Drip tanks per item; saving asks for the store PIN. */
-function TanksCard({ store, onSave }: { store: StoreInfo; onSave: (tanks: Record<string, number>, pin: string) => Promise<boolean> }) {
+function TanksCard({ store, onSave }: { store: StoreInfo; onSave: (tanks: Record<string, number>, pin: string, force?: boolean) => Promise<boolean | { busy: string }> }) {
   const { t } = useI18n();
   const current = () => Object.fromEntries(DRIP_SLOTS.map((k) => [k, tanksFor(store.tanks, k)]));
   const [tanks, setTanks] = useState<Record<string, number>>(current);
   const [pinOpen, setPinOpen] = useState(false);
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
+  const [inUse, setInUse] = useState(''); // tanks that still have coffee: ask before removing
   useEffect(() => setTanks(current()), [store.tanks]); // eslint-disable-line react-hooks/exhaustive-deps
   const slots = DRIP_SLOTS.filter((k) => !isNA(store.na, k));
   if (!slots.length) return null;
   const changed = slots.some((k) => tanks[k] !== tanksFor(store.tanks, k));
-  const save = async () => {
-    setBusy(true);
-    const ok = await onSave({ ...store.tanks, ...tanks }, pin);
-    setBusy(false);
+  const close = () => {
+    setPinOpen(false);
     setPin('');
-    if (ok) setPinOpen(false);
+    setInUse('');
+  };
+  const save = async (force = false) => {
+    setBusy(true);
+    const r = await onSave({ ...store.tanks, ...tanks }, pin, force);
+    setBusy(false);
+    if (r && typeof r === 'object') return setInUse(r.busy); // keep the PIN for "remove anyway"
+    if (r) close();
+    else setPin('');
   };
   return (
     <section className="card">
@@ -278,7 +285,20 @@ function TanksCard({ store, onSave }: { store: StoreInfo; onSave: (tanks: Record
           </button>
         </div>
       )}
-      <Sheet open={pinOpen} onOpenChange={(o) => !o && (setPinOpen(false), setPin(''))} title={t.pinTitle}>
+      <Sheet open={pinOpen} onOpenChange={(o) => !o && close()} title={inUse ? t.tanksBusyTitle : t.pinTitle}>
+        {inUse ? (
+          <div className="sheet-body">
+            <p className="sheet-text">{fmt(t.tanksBusyText, { list: inUse })}</p>
+            <div className="sheet-actions">
+              <button className="btn btn-ghost btn-lg" onClick={close}>
+                {t.cancel}
+              </button>
+              <button className="btn btn-danger btn-lg" disabled={busy} onClick={() => void save(true)}>
+                {t.removeAnyway}
+              </button>
+            </div>
+          </div>
+        ) : (
         <form
           className="sheet-body"
           onSubmit={(e) => {
@@ -301,6 +321,7 @@ function TanksCard({ store, onSave }: { store: StoreInfo; onSave: (tanks: Record
             {t.tanksSave}
           </button>
         </form>
+        )}
       </Sheet>
     </section>
   );

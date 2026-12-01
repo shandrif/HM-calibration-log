@@ -329,6 +329,29 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
     }
   };
 
+  // ---------------------------------------------------------------- reset a tank to 00:00 (emptied)
+  const [emptySheet, setEmptySheet] = useState<null | { view: SlotView; tank: number; batch: Batch }>(null);
+  const tankName = (v: SlotView, tank: number) => `${itemName(v.def.slot)}${multiTank(v) ? ` · ${t.tank} ${tank}` : ''}`;
+  const emptyTank = async () => {
+    if (!emptySheet) return;
+    const { view, tank, batch } = emptySheet;
+    setEmptySheet(null);
+    try {
+      const day = dayKey(batch.t);
+      const r = await api.emptyTank(batch.id, day);
+      setBatches((all) => all.map((x) => (x.id === batch.id ? { ...x, e: r.e } : x)));
+      const next = new Set(acks);
+      next.add(batch.id);
+      setAcks(next);
+      saveAcks(next);
+      haptic(15);
+      // then: how much coffee was thrown from that tank
+      setDiscardSheet({ id: batch.id, day, label: tankName(view, tank) });
+    } catch (e) {
+      handleError(e);
+    }
+  };
+
   // ---------------------------------------------------------------- items not served here (N/A)
   const [naSheet, setNaSheet] = useState<null | { view: SlotView }>(null);
   const setNA = async (slot: string, na: boolean) => {
@@ -601,6 +624,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
                             multiTank={multiTank(v)}
                             off={openDown(downs, v.def.slot)}
                             na={isNA(store.na, v.def.slot)}
+                            onResetTank={v.def.kind === 'drip' ? (tk) => tk.current && setEmptySheet({ view: v, tank: tk.tank, batch: tk.current }) : undefined}
                             onNA={() => (isNA(store.na, v.def.slot) ? void setNA(v.def.slot, false) : setNaSheet({ view: v }))}
                             onShot={v.def.kind === 'espresso' ? () => v.current && setShotSheet({ view: v, batch: v.current, d1: 0, d2: 0 }) : undefined}
                             onPower={() => onPower(v)}
@@ -629,17 +653,27 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
                 onSaveStaff={saveStaffList}
                 onSignOut={onSignOut}
                 geoStatus={geo.status}
-                onSaveTanks={async (tanks, pin) => {
+                onSaveTanks={async (tanks, pin, force) => {
                   try {
-                    const r = await api.setTanks(tanks, pin);
+                    const r = await api.setTanks(tanks, pin, force);
+                    if (force) {
+                      // the removed tanks' running batches ended on the server: mirror that here
+                      const now = nowMs();
+                      setBatches((all) => all.map((b) => (!b.v && !b.e && b.x > now && (b.k ?? 1) > tanksFor(r.tanks, b.s) ? { ...b, e: now } : b)));
+                    }
                     setStore({ ...store, tanks: r.tanks });
                     toast.success(t.tanksSaved);
                     return true;
                   } catch (e) {
                     if (e instanceof ApiError && e.code === 'bad_pin') toast.error(t.badPin);
                     else if (e instanceof ApiError && e.code === 'locked') toast.error(t.pinLocked);
-                    else if (e instanceof ApiError && e.code === 'tank_in_use')
-                      toast.error(fmt(t.tankInUse, { item: itemName(String(e.data.slot)), n: Number(e.data.tank) }));
+                    else if (e instanceof ApiError && e.code === 'tank_in_use') {
+                      // let the store decide: the tank's batch ends if they remove it anyway
+                      const list = ((e.data.busy as { slot: string; tank: number }[]) ?? [{ slot: String(e.data.slot), tank: Number(e.data.tank) }])
+                        .map((x) => `${itemName(x.slot)} · ${t.tank} ${x.tank}`)
+                        .join(', ');
+                      return { busy: list };
+                    }
                     else handleError(e);
                     return false;
                   }
@@ -828,6 +862,22 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
         onClose={() => setGrindSheet(null)}
         onSave={saveCheck}
       />
+
+      <Sheet open={!!emptySheet} onOpenChange={(o) => !o && setEmptySheet(null)} title={emptySheet ? fmt(t.resetTankTitle, { tank: tankName(emptySheet.view, emptySheet.tank) }) : ''}>
+        {emptySheet && (
+          <div className="sheet-body">
+            <p className="sheet-text">{t.resetTankText}</p>
+            <div className="sheet-actions">
+              <button className="btn btn-ghost btn-lg" onClick={() => setEmptySheet(null)}>
+                {t.cancel}
+              </button>
+              <button className="btn btn-danger btn-lg" onClick={() => void emptyTank()}>
+                ↺ {t.resetTank}
+              </button>
+            </div>
+          </div>
+        )}
+      </Sheet>
 
       <Sheet open={!!naSheet} onOpenChange={(o) => !o && setNaSheet(null)} title={naSheet ? fmt(t.naTitle, { item: itemName(naSheet.view.def.slot) }) : ''}>
         {naSheet && (

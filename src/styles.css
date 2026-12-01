@@ -5502,3 +5502,42 @@ button.batch-tr:hover {
     grid-auto-rows: auto;
   }
 }
+
+/* reset a tank to 00:00 (asks to confirm first, so a stray tap does nothing) */
+.tile-tanks li {
+  align-items: center;
+}
+.tank-reset {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin: -4px -6px -4px 0;
+  border: 1px solid color-mix(in srgb, var(--tile-ink) 18%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tile-ink) 4%, transparent);
+  color: var(--tile-ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.tank-reset:active {
+  transform: scale(0.94);
+}
+.tank-reset-single {
+  width: auto;
+  height: 28px;
+  margin: 0;
+  margin-inline-start: auto;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.status-pill[data-kind='emptied'] {
+  background: color-mix(in srgb, var(--muted) 16%, transparent);
+  color: var(--muted);
+}
