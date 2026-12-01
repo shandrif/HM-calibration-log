@@ -5503,36 +5503,93 @@ button.batch-tr:hover {
   }
 }
 
-/* reset a tank to 00:00 (asks to confirm first, so a stray tap does nothing) */
+/* reset a tank to 00:00 (asks to confirm first, so a stray tap does nothing).
+   Tanks sit in an even grid: one line per tank on wide tiles, name over time on narrow ones. */
+.tile-tanks {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 6px;
+}
 .tile-tanks li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'name btn' 'state btn';
   align-items: center;
+  column-gap: 6px;
+  row-gap: 0;
+  padding: 5px 5px 5px 10px;
+  min-width: 0;
+}
+.tile-tanks li .tank-name {
+  grid-area: name;
+  font-size: 12px;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tile-tanks li .tank-state {
+  grid-area: state;
+  line-height: 1.25;
+}
+.tile-tanks li .tank-reset {
+  grid-area: btn;
+}
+.tile-tanks li .tank-reset-gap {
+  visibility: hidden;
+  pointer-events: none;
+}
+@container (min-width: 500px) {
+  .tile-tanks li {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'name state btn';
+    column-gap: 8px;
+    padding: 4px 4px 4px 12px;
+    min-height: 36px;
+  }
+  .tile-tanks li .tank-name {
+    font-size: 13px;
+  }
+  .tile-tanks li .tank-state {
+    justify-self: end;
+  }
 }
 .tank-reset {
   flex: none;
   display: inline-grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  margin: -4px -6px -4px 0;
-  border: 1px solid color-mix(in srgb, var(--tile-ink) 18%, transparent);
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--tile-ink) 4%, transparent);
-  color: var(--tile-ink);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: inherit;
   font: inherit;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tank-reset:hover {
+  background: color-mix(in srgb, currentColor 16%, transparent);
 }
 .tank-reset:active {
-  transform: scale(0.94);
+  transform: scale(0.92);
+}
+.tank-reset:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 .tank-reset-single {
   width: auto;
-  height: 28px;
-  margin: 0;
-  margin-inline-start: auto;
+  height: 30px;
   padding: 0 12px;
+  gap: 4px;
+  display: inline-flex;
+  align-items: center;
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -5540,4 +5597,29 @@ button.batch-tr:hover {
 .status-pill[data-kind='emptied'] {
   background: color-mix(in srgb, var(--muted) 16%, transparent);
   color: var(--muted);
+}
+.tile-meta:has(.tank-reset-single) {
+  align-items: center;
+}
+.tile-meta:has(.tank-reset-single) .tile-by {
+  margin-inline-start: auto;
+}
+
+/* phones: long overdue times (+5:32:35) shrink so they stay inside the tile,
+   and "Shot thrown" sits above the main button instead of squeezing it */
+@media (max-width: 560px) {
+  /* more than an hour overdue (+5:32:35): the ring is empty anyway, give the time the room */
+  .tile-body:has(.tile-big[data-long]) .tile-ring {
+    display: none;
+  }
+  .tile .tile-big[data-long] {
+    font-size: clamp(22px, 7vw, 30px);
+  }
+  .tile-actions:has(.tile-shot) {
+    flex-wrap: wrap;
+  }
+  .tile-actions .tile-shot {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
 }

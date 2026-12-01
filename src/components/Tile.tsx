@@ -143,7 +143,7 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, on
           <Ring progress={phase === 'none' ? 0 : phase === 'expired' ? 1 : phase === 'brewing' ? view.progress : 1 - view.progress} />
         </div>
         <div className="tile-time">
-          <div className="tile-big num">{big}</div>
+          <div className="tile-big num" data-long={String(big).length > 7 || undefined}>{big}</div>
           <div className="tile-caption">{caption}</div>
         </div>
       </div>
@@ -162,11 +162,14 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, on
                     ? '+' + countdown(-tk.remaining)
                     : countdown(tk.remaining)}
               </span>
-              {onResetTank && tk.phase !== 'none' && (
-                <button className="tank-reset" onClick={() => onResetTank(tk)} aria-label={`${t.resetTank} ${tk.tank}`} title={t.resetTank}>
-                  ↺
-                </button>
-              )}
+              {onResetTank &&
+                (tk.phase !== 'none' ? (
+                  <button className="tank-reset" onClick={() => onResetTank(tk)} aria-label={`${t.resetTank} ${tk.tank}`} title={t.resetTank}>
+                    ↺
+                  </button>
+                ) : (
+                  <span className="tank-reset tank-reset-gap" aria-hidden="true" />
+                ))}
             </li>
           ))}
         </ul>
