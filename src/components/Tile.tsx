@@ -3,6 +3,7 @@ import { formatDose, formatGrams, UNDO_MS, type Down, recentShots, serviceTenths
 import type { SlotView, TankView } from '../lib/board';
 import { useI18n, slotLabel, fmt } from '../lib/i18n';
 import { clock, countdown } from '../lib/time';
+import { FlipClock } from './FlipClock';
 import { Ring } from './Ring';
 import { IconDots, IconPower, IconUndo } from './Icons';
 
@@ -88,7 +89,7 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, on
             <IconPower />
           </div>
           <div className="tile-time">
-            <div className="tile-big num">{countdown(now - off.off)}</div>
+            <div className="tile-big num"><FlipClock value={countdown(now - off.off)} /></div>
             <div className="tile-caption">{t.machineOffCaption}</div>
           </div>
         </div>
@@ -143,7 +144,9 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, on
           <Ring progress={phase === 'none' ? 0 : phase === 'expired' ? 1 : phase === 'brewing' ? view.progress : 1 - view.progress} />
         </div>
         <div className="tile-time">
-          <div className="tile-big num" data-long={String(big).length > 7 || undefined}>{big}</div>
+          <div className="tile-big num" data-long={String(big).length > 7 || undefined}>
+            <FlipClock value={String(big)} />
+          </div>
           <div className="tile-caption">{caption}</div>
         </div>
       </div>

@@ -13,7 +13,7 @@ function shiftMonth(month: string, n: number) {
  * Inline month calendar (no native <input type="date">, which looks different on every browser and tablet).
  * Days are "YYYY-MM-DD" in store time; week starts on Sunday. Remount (change `key`) to jump to another month.
  */
-export function DatePanel({ value, focus, min, max, onSelect }: { value: string; focus: string; min: string; max: string; onSelect: (day: string) => void }) {
+export function DatePanel({ value, focus, min, max, presets, onSelect }: { value: string; focus: string; min: string; max: string; presets?: { label: string; day: string }[]; onSelect: (day: string) => void }) {
   const { t, lang } = useI18n();
   const minM = min.slice(0, 7);
   const maxM = max.slice(0, 7);
@@ -46,6 +46,15 @@ export function DatePanel({ value, focus, min, max, onSelect }: { value: string;
 
   return (
     <div className="datepanel" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+      {!!presets?.length && (
+        <div className="cal-quick">
+          {presets.map((p) => (
+            <button type="button" key={p.label} className="chip" data-active={value === p.day || undefined} disabled={p.day < min || p.day > max} onClick={() => onSelect(p.day)}>
+              {p.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="datepanel-head">
         <button type="button" className="icon-btn" onClick={() => setMonth(prevY)} disabled={prevY === month} aria-label={t.prevYear}>
           <span className="dp-double">

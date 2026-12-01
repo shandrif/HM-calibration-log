@@ -118,6 +118,7 @@ export function Admin() {
           <WastePanel stores={filtered} today={data.today} filterNote={[filter.city, filter.rom, filter.area_manager, q.trim()].filter(Boolean).join(' · ')} />
         ) : (
           <>
+        <Kpis data={data} />
         <Usage data={data} onRefresh={load} />
 
         <section className="card">
@@ -290,6 +291,33 @@ function toInfo(s: AdminStore): StoreInfo {
     tanks: (() => { try { return JSON.parse(s.tanks || '{}'); } catch { return {}; } })(),
     na: (() => { try { return JSON.parse(s.na || '[]'); } catch { return []; } })(),
   };
+}
+
+/** Today at a glance: four numbers above the details (stores logging, batches, waste, stores away). */
+function Kpis({ data }: { data: AdminOverview }) {
+  const active = data.stores.filter((s) => s.active).length;
+  const logging = data.stats.filter((s) => s.logs > 0).length;
+  const batches = data.stats.reduce((a, s) => a + s.logs, 0);
+  const voided = data.stats.reduce((a, s) => a + s.voided, 0);
+  const litres = data.stats.reduce((a, s) => a + s.discarded_ml, 0) / 1000;
+  const away = data.stats.reduce((a, s) => a + (s.away ?? 0), 0);
+  const cards: { label: string; value: string; sub: string }[] = [
+    { label: 'Stores logging today', value: String(logging), sub: `of ${active} active stores` },
+    { label: 'Batches logged', value: batches.toLocaleString('en-US'), sub: voided ? `${voided} undone` : 'none undone' },
+    { label: 'Coffee discarded', value: `${litres.toFixed(1)} L`, sub: 'recorded today' },
+    { label: 'Logged away from store', value: String(away), sub: 'more than 100 m past the radius' },
+  ];
+  return (
+    <div className="kpis">
+      {cards.map((c) => (
+        <div className="kpi" key={c.label}>
+          <span className="kpi-label">{c.label}</span>
+          <span className="kpi-value num">{c.value}</span>
+          <span className="kpi-sub">{c.sub}</span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function Usage({ data, onRefresh }: { data: AdminOverview; onRefresh: () => void }) {

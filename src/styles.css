@@ -5990,3 +5990,310 @@ summary:focus-visible {
     display: none;
   }
 }
+
+/* =====================================================================================
+   SPLIT-FLAP TIMERS, BEAD TAB BAR, ALARM STACK, EMPTY STATE, ADMIN KPIs
+   Ideas from free 21st.dev examples (FlipCountdown, Meniscus tab bar, Task Notification Stack,
+   Illos queue empty state, Dashboard 4); drawn and coded here, no code copied.
+   ===================================================================================== */
+
+/* ---- split-flap timer digits (cards on tablets, plain digits on phones) */
+.flip {
+  display: inline-flex;
+  align-items: center;
+  direction: ltr;
+}
+.flip-d,
+.flip-s {
+  display: inline-block;
+}
+@keyframes flip-in {
+  from {
+    transform: perspective(240px) rotateX(-70deg);
+    opacity: 0.35;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@media (min-width: 700px) {
+  .tile-big {
+    letter-spacing: 0;
+  }
+  .flip {
+    gap: 0.07em;
+  }
+  .flip-d {
+    position: relative;
+    width: 0.66em;
+    height: 1.16em;
+    line-height: 1.16em;
+    text-align: center;
+    border-radius: 0.14em;
+    background-color: #1c1917;
+    background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 50%, rgba(0, 0, 0, 0.14) 50%);
+    color: #f7f3ee;
+    overflow: hidden;
+    animation: flip-in 380ms var(--ease-out);
+  }
+  .flip-d::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    height: 1px;
+    background: rgba(0, 0, 0, 0.6);
+  }
+  .flip-s {
+    width: 0.3em;
+    text-align: center;
+    opacity: 0.55;
+  }
+  .flip-sign {
+    width: 0.6em;
+    opacity: 1;
+  }
+}
+@media (min-width: 700px) and (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .flip-d {
+    background-color: #2a2623;
+  }
+}
+
+/* ---- tab bar: an ink bead rides under the active tab (bottom bar); the live ring wraps the bead or the Board icon */
+.tab > span.tab-bead,
+.tab > span.tab-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.tab-ring {
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  padding: 2px;
+  pointer-events: none;
+  background: conic-gradient(from 0deg, var(--ring-c) calc(var(--p) * 1turn), color-mix(in srgb, var(--ring-c) 18%, transparent) 0);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  transition: --p 700ms var(--ease-out);
+}
+.tab[data-active] .tab-label {
+  color: var(--ink);
+}
+@media (max-width: 999px), (orientation: portrait), (max-height: 599px) {
+  .tabbar {
+    overflow: visible;
+  }
+  .tab > span.tab-bead {
+    position: absolute;
+    top: -38px;
+    left: calc(50% - 27px);
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    background: var(--ink);
+    color: var(--bg);
+    box-shadow:
+      0 0 0 6px color-mix(in srgb, var(--surface) 96%, transparent),
+      0 12px 22px -8px rgba(28, 25, 23, 0.5);
+    z-index: 3;
+  }
+  .tab-bead > svg {
+    width: 24px;
+    height: 24px;
+  }
+  .tab-bead .tab-ring {
+    inset: -6px;
+    padding: 3px;
+    z-index: 1;
+  }
+  .tab[data-active] .tab-label {
+    transform: translateY(6px);
+  }
+  .tab > span.tab-dot {
+    display: none;
+  }
+  .tab[data-active] svg {
+    color: inherit;
+  }
+  .tab > span.tab-badge {
+    top: -12px;
+    inset-inline-end: 8px;
+  }
+}
+
+/* ---- expiry alarm as a stack of cards (top card = first expired item, tap to list them all) */
+.alarm-stack {
+  display: block;
+  padding: 10px 10px 10px 14px;
+}
+.alarm-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.alarm-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.alarm-main:disabled {
+  cursor: default;
+}
+.alarm-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 600;
+}
+.alarm-sub {
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0.92;
+}
+.alarm-more {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.alarm-list {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  list-style: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.3);
+}
+.alarm-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.alarm-silence {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.alarm-stack[data-n='2'] {
+  margin-bottom: 8px;
+  box-shadow:
+    0 7px 0 -3px color-mix(in srgb, var(--red) 70%, #000),
+    0 16px 26px -12px color-mix(in srgb, var(--red) 70%, transparent);
+}
+.alarm-stack[data-n='3'] {
+  margin-bottom: 14px;
+  box-shadow:
+    0 7px 0 -3px color-mix(in srgb, var(--red) 70%, #000),
+    0 13px 0 -6px color-mix(in srgb, var(--red) 50%, #000),
+    0 22px 28px -14px color-mix(in srgb, var(--red) 70%, transparent);
+}
+
+/* ---- empty state illustration */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 24px 16px 8px;
+}
+.empty-art {
+  color: var(--ink);
+}
+.ea-shadow {
+  fill: var(--ink);
+  opacity: 0.07;
+}
+.ea-card {
+  fill: var(--surface);
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+.ea-back2 {
+  fill: var(--surface-2);
+  opacity: 0.6;
+}
+.ea-back1 {
+  fill: var(--surface-2);
+}
+.ea-front {
+  stroke: color-mix(in srgb, var(--ink) 16%, transparent);
+  filter: drop-shadow(0 6px 10px rgba(28, 25, 23, 0.1));
+}
+.ea-ring-track {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 5;
+}
+.ea-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.ea-line {
+  fill: var(--surface-2);
+}
+.ea-short {
+  opacity: 0.7;
+}
+
+/* ---- admin: today at a glance */
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.kpi-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.kpi-value {
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.kpi-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+@media (max-width: 760px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -270,6 +270,22 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
     else stopAlarm();
   }, [alarmClipsKey]);
 
+  const [stackOpen, setStackOpen] = useState(false);
+  useEffect(() => {
+    if (alarming.length < 2) setStackOpen(false);
+  }, [alarming.length]);
+  const alarmName = (v: SlotView, tk: TankView) => {
+    const l = slotLabel(t, v.def.slot);
+    const name = v.def.group === 'espresso' ? l.group + ' ' + l.item : l.group + ' · ' + l.item;
+    return multiTank(v) ? `${name} (${t.tank} ${tk.tank})` : name;
+  };
+  const ackOne = (id: string) => {
+    haptic(20);
+    const next = new Set(acks);
+    next.add(id);
+    setAcks(next);
+    saveAcks(next);
+  };
   const ackAll = () => {
     haptic(20);
     const next = new Set(acks);
@@ -556,30 +572,44 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
       <AnimatePresence>
         {alarming.length > 0 && (
           <motion.div
-            className="alarm-bar"
+            className="alarm-bar alarm-stack"
+            data-n={Math.min(alarming.length, 3)}
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
             role="alert"
           >
-            <IconBell />
-            <span className="alarm-text">
-              {fmt(t.alarmActive, { n: alarming.length })}:{' '}
-              {alarming.map(({ v, tk }) => {
-                const l = slotLabel(t, v.def.slot);
-                const name = v.def.group === 'espresso' ? l.group + ' ' + l.item : l.group + ' · ' + l.item;
-                return multiTank(v) ? `${name} (${t.tank} ${tk.tank})` : name;
-              }).join(', ')}
-            </span>
-            {soundBlocked ? (
-              <button className="btn btn-light alarm-sound" onClick={() => unlockAudio()}>
-                <IconVolume /> {t.tapForSound}
+            <div className="alarm-row">
+              <IconBell />
+              <button type="button" className="alarm-main" aria-expanded={stackOpen} disabled={alarming.length < 2} onClick={() => setStackOpen((o) => !o)}>
+                <b className="alarm-name">{alarmName(alarming[0].v, alarming[0].tk)}</b>
+                <span className="alarm-sub">
+                  {fmt(t.alarmActive, { n: alarming.length })}
+                  {alarming.length > 1 && <span className="alarm-more"> · {t.alarmMore}</span>}
+                </span>
               </button>
-            ) : (
-              <button className="btn btn-light" onClick={ackAll}>
-                {t.stopAlarm}
-              </button>
+              {soundBlocked ? (
+                <button className="btn btn-light alarm-sound" onClick={() => unlockAudio()}>
+                  <IconVolume /> {t.tapForSound}
+                </button>
+              ) : (
+                <button className="btn btn-light" onClick={ackAll}>
+                  {t.stopAlarm}
+                </button>
+              )}
+            </div>
+            {stackOpen && alarming.length > 1 && (
+              <ul className="alarm-list">
+                {alarming.map(({ v, tk }) => (
+                  <li key={tk.current!.id}>
+                    <span>{alarmName(v, tk)}</span>
+                    <button type="button" className="alarm-silence" onClick={() => ackOne(tk.current!.id)}>
+                      {t.silence}
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
           </motion.div>
         )}
@@ -704,23 +734,35 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
             ['log', t.logShort, <IconLog key="l" />],
             ['more', t.more, <IconMore key="m" />],
           ] as const
-        ).map(([k, label, icon]) => (
-          <button key={k} className="tab" data-active={tab === k || undefined} onClick={() => goTab(k)} aria-current={tab === k ? 'page' : undefined}>
-            {icon}
-            <span>{label}</span>
-            {tab === k && <motion.span layoutId="tab-dot" className="tab-dot" transition={{ type: 'spring', duration: 0.35, bounce: 0.15 }} />}
-            {k === 'board' && dock && (
-              <>
-                <span
-                  className="tab-ring"
-                  aria-hidden
-                  style={{ '--p': dock.p, '--ring-c': dock.state === 'expired' ? 'var(--red)' : dock.state === 'soon' ? 'var(--tan-deep)' : 'var(--teal-deep)' } as React.CSSProperties}
-                />
-                {dock.n > 0 && <span className="tab-badge">{dock.n}</span>}
-              </>
-            )}
-          </button>
-        ))}
+        ).map(([k, label, icon]) => {
+          const active = tab === k;
+          const ring =
+            k === 'board' && dock ? (
+              <span
+                className="tab-ring"
+                aria-hidden
+                style={{ '--p': dock.p, '--ring-c': dock.state === 'expired' ? 'var(--red)' : dock.state === 'soon' ? 'var(--tan-deep)' : 'var(--teal-deep)' } as React.CSSProperties}
+              />
+            ) : null;
+          return (
+            <button key={k} className="tab" data-active={active || undefined} onClick={() => goTab(k)} aria-current={active ? 'page' : undefined}>
+              {active ? (
+                <motion.span layoutId="tab-bead" className="tab-bead" transition={{ type: 'spring', stiffness: 420, damping: 30 }}>
+                  {icon}
+                  {ring}
+                </motion.span>
+              ) : (
+                <span className="tab-icon">
+                  {icon}
+                  {ring}
+                </span>
+              )}
+              <span className="tab-label">{label}</span>
+              {active && <motion.span layoutId="tab-dot" className="tab-dot" transition={{ type: 'spring', duration: 0.35, bounce: 0.15 }} />}
+              {k === 'board' && dock && dock.n > 0 && <span className="tab-badge">{dock.n}</span>}
+            </button>
+          );
+        })}
       </nav>
 
       {/* ------------------------------------------------ sheets */}
@@ -1107,6 +1149,13 @@ function bagDay(day: string, lang: 'en' | 'ar') {
   return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(day + 'T12:00:00Z'));
 }
 
+/** Same day n months later (clamped by the date itself). */
+function plusMonths(day: string, n: number) {
+  const d = new Date(day + 'T00:00:00Z');
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return d.toISOString().slice(0, 10);
+}
+
 function BeanSheet({
   state,
   current,
@@ -1230,6 +1279,17 @@ function BeanSheet({
               key={dateOpen}
               value={dateOpen === 'prod' ? prod : exp}
               focus={dateOpen === 'prod' ? today : prod || today}
+              presets={
+                dateOpen === 'prod'
+                  ? [
+                      { label: t.today, day: today },
+                      { label: t.yesterday, day: addDays(today, -1) },
+                    ]
+                  : [
+                      { label: t.inSixMonths, day: plusMonths(prod || today, 6) },
+                      { label: t.inOneYear, day: plusMonths(prod || today, 12) },
+                    ]
+              }
               min={dateOpen === 'prod' ? addDays(today, -365 * 3) : prod || today}
               max={dateOpen === 'prod' ? today : addDays(today, 365 * 5)}
               onSelect={(d) => {
