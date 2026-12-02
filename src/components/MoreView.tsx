@@ -4,7 +4,7 @@ import { type StoreInfo, type Tanks, tankList, packTanks, MAX_TANKS, isNA } from
 import { api } from '../lib/api';
 import { useI18n, fmt, slotLabel } from '../lib/i18n';
 import { Sheet } from './Sheet';
-import { testSound } from '../lib/sound';
+import { testSound, playVoiceTest, stopVoiceTest } from '../lib/sound';
 import { IconBell, IconGlobe, IconX, IconPlus } from './Icons';
 
 /** Where web push can work: Chrome/Edge/Samsung/Firefox, and iPhone/iPad only when opened from the Home Screen (iOS 16.4+). */
@@ -165,6 +165,8 @@ export function MoreView({
           <span className="status-chip" data-on={awake || undefined}>{awake ? '●' : '○'}</span>
         </div>
       </section>
+
+      {store.code === VOICE_TEST_STORE && <VoiceTestCard />}
 
       <TanksCard store={store} onSave={onSaveTanks} />
 
@@ -356,6 +358,63 @@ function TanksCard({ store, onSave }: { store: StoreInfo; onSave: (tanks: Record
         </form>
         )}
       </Sheet>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- TEMPORARY: voice test for the Aqiq branch only
+const VOICE_TEST_STORE = 'RIY002';
+const VOICE_ITEMS: [string, string][] = [
+  ['espresso', 'Espresso (one machine)'],
+  ['espresso_hot', 'Espresso hot'],
+  ['espresso_cold', 'Espresso cold'],
+  ...(['hot_drip', 'iced_drip'] as const).flatMap((st) =>
+    (['ethiopian', 'brazilian'] as const).flatMap((b) => {
+      const name = `${st === 'hot_drip' ? 'Hot drip' : 'Iced drip'} ${b === 'ethiopian' ? 'Ethiopian' : 'Brazilian'}`;
+      return [[`${st}_${b}`, name] as [string, string], ...[1, 2, 3, 4, 5, 6].map((n) => [`${st}_${b}_t${n}`, `${name} · tank ${n}`] as [string, string])];
+    }),
+  ),
+];
+const VOICE_CLIPS = VOICE_ITEMS.flatMap(([k, name]) => [
+  { url: `/voice/soon_${k}.mp3`, name, kind: '5 min' },
+  { url: `/voice/expired_${k}.mp3`, name, kind: 'Expired' },
+]);
+
+function VoiceTestCard() {
+  const [playing, setPlaying] = useState(-1);
+  useEffect(() => () => stopVoiceTest(), []);
+  const play = (from: number, all: boolean) => {
+    if (playing === from && !all) return stopVoiceTest(), setPlaying(-1);
+    const list = all ? VOICE_CLIPS.slice(from) : [VOICE_CLIPS[from]];
+    void playVoiceTest(list.map((c) => c.url), (i) => setPlaying(i < 0 ? -1 : from + i));
+  };
+  return (
+    <section className="card voice-test">
+      <h2 className="card-title">Voice test (temporary)</h2>
+      <p className="card-text">Every announcement, one by one. Only this branch sees this card.</p>
+      <div className="setting">
+        <span className="muted small">{playing >= 0 ? `Playing ${playing + 1} of ${VOICE_CLIPS.length}: ${VOICE_CLIPS[playing].name} · ${VOICE_CLIPS[playing].kind}` : `${VOICE_CLIPS.length} clips`}</span>
+        {playing >= 0 ? (
+          <button className="btn btn-ghost" onClick={() => (stopVoiceTest(), setPlaying(-1))}>Stop</button>
+        ) : (
+          <button className="btn btn-ghost" onClick={() => play(0, true)}>Play all</button>
+        )}
+      </div>
+      <ul className="voice-list">
+        {VOICE_ITEMS.map(([k, name], r) => (
+          <li key={k}>
+            <span>{name}</span>
+            {[0, 1].map((j) => {
+              const i = r * 2 + j;
+              return (
+                <button key={j} className="btn btn-ghost voice-btn" data-kind={j ? 'exp' : 'soon'} aria-pressed={playing === i} onClick={() => play(i, false)}>
+                  {playing === i ? '■' : '▶'} {VOICE_CLIPS[i].kind}
+                </button>
+              );
+            })}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

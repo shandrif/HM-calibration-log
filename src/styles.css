@@ -6613,3 +6613,12 @@ summary:focus-visible {
     --tabbar-h: 84px;
   }
 }
+
+/* TEMPORARY voice test card (Aqiq only) */
+.voice-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; }
+.voice-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.voice-list li > span { min-width: 0; font-size: 0.92rem; }
+.voice-btn { padding: 6px 12px; font-size: 0.82rem; white-space: nowrap; }
+.voice-btn[data-kind='soon'] { color: var(--tan-deep); }
+.voice-btn[data-kind='exp'] { color: var(--red); }
+.voice-btn[aria-pressed='true'] { outline: 2px solid currentColor; outline-offset: -2px; }

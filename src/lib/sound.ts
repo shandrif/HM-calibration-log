@@ -392,3 +392,43 @@ export function testSound() {
   startAlarm([expiredClip('espresso', null)]); // called straight from the tap, so the browser allows it
   setTimeout(stopAlarm, 7500);
 }
+
+// ---- TEMPORARY voice test (Aqiq only, from the More screen): play any clip, or all of them one by one.
+// Uses its own <audio> element so it never touches the expiry alarm.
+let testEl: HTMLAudioElement | null = null;
+let testRun = 0;
+/** Plays the clips in order; onClip(i) as each starts, onClip(-1) when done or stopped. Call from a tap. */
+export async function playVoiceTest(urls: string[], onClip: (i: number) => void) {
+  const run = ++testRun;
+  if (!testEl) {
+    testEl = new Audio();
+    testEl.setAttribute('playsinline', '');
+  }
+  const el = testEl;
+  for (let i = 0; i < urls.length && run === testRun; i++) {
+    onClip(i);
+    el.src = urls[i];
+    try {
+      await el.play();
+      await new Promise<void>((res) => {
+        const end = () => {
+          el.removeEventListener('ended', end);
+          el.removeEventListener('error', end);
+          el.removeEventListener('pause', end);
+          res();
+        };
+        el.addEventListener('ended', end);
+        el.addEventListener('error', end);
+        el.addEventListener('pause', end);
+      });
+    } catch {
+      /* skip a clip that can't play */
+    }
+    if (run === testRun && i < urls.length - 1) await sleep(600);
+  }
+  if (run === testRun) onClip(-1);
+}
+export function stopVoiceTest() {
+  testRun++;
+  testEl?.pause();
+}
