@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
     "preview": "npm run build && wrangler dev",
-    "deploy": "npm run build && wrangler deploy",
+    "deploy": "node scripts/deploy.mjs",
     "db:migrate:local": "wrangler d1 migrations apply hm-calibration-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply hm-calibration-db --remote"
   },

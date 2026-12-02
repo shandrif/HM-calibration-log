@@ -99,6 +99,7 @@ export function unlockAudio() {
     if (ctx.state !== 'running') void ctx.resume().catch(() => {});
   }
   const el = element();
+  preloadVoice();
   if (alarmWanted) {
     // the alarm is due right now: start it from this tap
     void playAlarm();
@@ -123,32 +124,103 @@ export const audioReady = () => unlocked;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Play one clip to the end. 'ended' = played, 'blocked' = browser wants a tap, 'failed' = missing / can't decode. */
-function playClip(el: HTMLAudioElement, url: string): Promise<'ended' | 'blocked' | 'failed'> {
+// ---- voice clips are kept in memory, so a network blip or a slow cache can't silence an announcement
+const clipBlobs = new Map<string, Promise<string>>();
+/** Object URL for a clip, fetched once and kept for the life of the page. Falls back to the plain URL. */
+function clipUrl(url: string): Promise<string> {
+  let p = clipBlobs.get(url);
+  if (!p) {
+    p = fetch(url, { cache: 'force-cache' })
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((b) => URL.createObjectURL(b))
+      .catch(() => {
+        clipBlobs.delete(url); // try again next time
+        return url;
+      });
+    clipBlobs.set(url, p);
+  }
+  return p;
+}
+/** Load every announcement ahead of time (called once audio is unlocked). */
+let preloaded = false;
+export function preloadVoice() {
+  if (preloaded) return;
+  preloaded = true;
+  const names = ['espresso', 'espresso_hot', 'espresso_cold'].concat(
+    ['hot_drip', 'iced_drip'].flatMap((st) => ['ethiopian', 'brazilian'].flatMap((b) => [`${st}_${b}`, ...[1, 2, 3, 4, 5, 6].map((n) => `${st}_${b}_t${n}`)])),
+  );
+  for (const n of names) void clipUrl(`/voice/expired_${n}.mp3`);
+}
+
+type ClipResult = 'ended' | 'blocked' | 'interrupted' | 'failed';
+/** Play one clip to the end. 'blocked' = the browser wants a tap; 'interrupted' = a newer play/pause cut it off
+ *  (harmless, just play it again); 'failed' = missing, can't decode, or stalled. */
+async function playClip(el: HTMLAudioElement, url: string): Promise<ClipResult> {
+  const src = await clipUrl(url);
   return new Promise((resolve) => {
-    const done = (r: 'ended' | 'blocked' | 'failed') => {
-      el.onended = null;
-      el.onerror = null;
+    let settled = false;
+    // listeners belong to this clip only, so a newer clip's handlers are never removed by this one
+    const onEnded = () => done('ended');
+    const onError = () => done('failed');
+    const done = (r: ClipResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      el.removeEventListener('ended', onEnded);
+      el.removeEventListener('error', onError);
       resolve(r);
     };
+    // a clip is a few seconds long: if it neither ends nor errors in 20 s, it stalled
+    const timer = setTimeout(() => done('failed'), 20000);
     el.loop = false;
     el.muted = false;
     el.volume = 1;
-    el.onended = () => done('ended');
-    el.onerror = () => done('failed');
-    el.src = url;
+    el.addEventListener('ended', onEnded);
+    el.addEventListener('error', onError);
+    if (el.src !== src) el.src = src;
+    el.currentTime = 0;
     el.play().then(
-      () => setBlocked(false),
-      (e: unknown) => done((e as { name?: string })?.name === 'NotAllowedError' ? 'blocked' : 'failed'),
+      () => {
+        unlocked = true;
+        setBlocked(false);
+      },
+      (e: unknown) => {
+        const name = (e as { name?: string })?.name;
+        done(name === 'NotAllowedError' ? 'blocked' : name === 'AbortError' ? 'interrupted' : 'failed');
+      },
     );
   });
 }
 
-function useBuzzer() {
-  voiceClips = [];
-  voiceRun++;
-  voiceRunning = false;
-  void playAlarm();
+/** One clip, as reliably as possible: retry, then the item's announcement without the tank number. */
+async function sayClip(el: HTMLAudioElement, url: string, run: number): Promise<'ok' | 'blocked' | 'failed' | 'stopped'> {
+  const generic = url.replace(/_t\d+\.mp3$/, '.mp3');
+  const tries = generic !== url ? [url, url, generic, generic] : [url, url, url];
+  for (const u of tries) {
+    if (!alarmWanted || run !== voiceRun) return 'stopped';
+    let r = await playClip(el, u);
+    if (r === 'interrupted' && alarmWanted && run === voiceRun) r = await playClip(el, u); // cut off by a newer call: once more
+    if (r === 'ended') return 'ok';
+    if (r === 'blocked') return 'blocked';
+    if (run !== voiceRun) return 'stopped';
+    clipBlobs.delete(u); // reload the file on the next try
+    await sleep(400);
+  }
+  return 'failed';
+}
+
+/** Two seconds of buzzer, only when a clip really could not be played this round. The voice is tried again next round. */
+async function buzzOnce(el: HTMLAudioElement) {
+  el.loop = false;
+  if (el.src !== buzzerUrl) el.src = buzzerUrl;
+  el.currentTime = 0;
+  try {
+    await el.play();
+    await sleep(2100);
+  } catch {
+    /* ignore */
+  }
+  el.pause();
 }
 
 async function voiceLoop() {
@@ -157,25 +229,24 @@ async function voiceLoop() {
   const run = ++voiceRun;
   const el = element();
   if ('vibrate' in navigator) navigator.vibrate?.([300, 120, 300]);
-  while (alarmWanted && run === voiceRun && voiceClips.length) {
-    for (const url of [...voiceClips]) {
-      if (!alarmWanted || run !== voiceRun) return;
-      const r = await playClip(el, url);
-      if (run !== voiceRun) return;
-      if (r === 'blocked') {
-        voiceRunning = false;
-        setBlocked(true); // the UI shows "tap to turn on sound"; the next tap restarts the voice
-        return;
+  try {
+    while (alarmWanted && run === voiceRun && voiceClips.length) {
+      for (const url of [...voiceClips]) {
+        if (!alarmWanted || run !== voiceRun) return;
+        const r = await sayClip(el, url, run);
+        if (r === 'stopped') return;
+        if (r === 'blocked') {
+          setBlocked(true); // the UI shows "tap to turn on sound"; the next tap restarts the voice
+          return;
+        }
+        if (r === 'failed') await buzzOnce(el); // never silent; the voice is tried again on the next round
+        await sleep(700);
       }
-      if (r === 'failed') {
-        useBuzzer();
-        return;
-      }
-      await sleep(700);
+      await sleep(2500);
     }
-    await sleep(2500);
+  } finally {
+    if (run === voiceRun) voiceRunning = false;
   }
-  if (run === voiceRun) voiceRunning = false;
 }
 
 async function playAlarm() {
@@ -206,9 +277,12 @@ export const expiredClip = (slot: string, tank: number | null) => `/voice/expire
 
 /** Repeats until stopAlarm(): the voice clips in turn when given, otherwise the buzzer. Safe to call again with a new list. */
 export function startAlarm(clips: string[] = []) {
+  const changed = clips.join(',') !== voiceClips.join(',');
   alarmWanted = true;
   voiceClips = clips;
-  if (!clips.length) {
+  preloadVoice();
+  if (changed || !clips.length) {
+    // a new list of expired items: stop the current round and announce the new list from the start
     voiceRun++;
     voiceRunning = false;
   }
