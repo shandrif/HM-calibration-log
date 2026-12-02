@@ -6622,3 +6622,4 @@ summary:focus-visible {
 .voice-btn[data-kind='soon'] { color: var(--tan-deep); }
 .voice-btn[data-kind='exp'] { color: var(--red); }
 .voice-btn[aria-pressed='true'] { outline: 2px solid currentColor; outline-offset: -2px; }
+.voice-test .setting > span { text-align: start; flex: 1; min-width: 0; }
