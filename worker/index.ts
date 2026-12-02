@@ -300,8 +300,11 @@ app.post('/api/batches', requireStore, async (c) => {
   if (def.kind === 'espresso' && (!isValidDose(body.d1) || !isValidDose(body.d2))) return err(c, 400, 'bad_dose');
   let tank = 1;
   if (def.kind === 'drip') {
-    tank = body.k ?? 1;
-    if (!Number.isInteger(tank) || !tankList(safeJson(store.tanks, {}), def.slot).includes(tank)) return err(c, 400, 'bad_tank');
+    const tanks = tankList(safeJson(store.tanks, {}), def.slot);
+    // with a single tank there is nothing to choose: use it, whatever number the app sent (older apps sent 1)
+    tank = tanks.length === 1 ? tanks[0] : (body.k ?? 1);
+    // the tank was removed on another device: send the current tanks so the app can update and ask again
+    if (!Number.isInteger(tank) || !tanks.includes(tank)) return err(c, 409, 'bad_tank', { tanks: safeJson(store.tanks, {}) });
   }
   if ((body.w1 !== undefined && !isValidThrown(body.w1)) || (body.w2 !== undefined && !isValidThrown(body.w2))) return err(c, 400, 'bad_thrown');
   if (isNA(safeJson<string[]>(store.na, []), def.slot)) return err(c, 409, 'not_available');
@@ -431,8 +434,17 @@ app.post('/api/batches/:id/empty', requireStore, async (c) => {
   const { day } = await readBody<{ day?: string }>(c);
   if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return err(c, 400, 'bad_day');
   const now = Date.now();
-  const ok = await patchBatch(c.env, store.id, day, c.req.param('id') ?? '', 'e', now, `json_extract(j.value, '$.v') IS NULL AND json_extract(j.value, '$.e') IS NULL`);
-  return ok ? c.json({ ok: true, e: now }) : err(c, 409, 'cannot_empty');
+  const id = c.req.param('id') ?? '';
+  const ok = await patchBatch(c.env, store.id, day, id, 'e', now, `json_extract(j.value, '$.v') IS NULL AND json_extract(j.value, '$.e') IS NULL`);
+  if (ok) return c.json({ ok: true, e: now });
+  // already reset (a double tap, or another tablet did it first): that is what was wanted, so report it as done
+  const done = await c.env.DB.prepare(
+    `SELECT json_extract(j.value, '$.e') AS e FROM days, json_each(days.batches) j
+     WHERE days.day = ?1 AND days.store_id = ?2 AND json_extract(j.value, '$.id') = ?3 AND json_extract(j.value, '$.e') IS NOT NULL`,
+  )
+    .bind(day, store.id, id)
+    .first<{ e: number }>();
+  return done ? c.json({ ok: true, e: done.e, already: true }) : err(c, 409, 'cannot_empty');
 });
 
 /** Change the current batch (lot) number of one bean for this store. */

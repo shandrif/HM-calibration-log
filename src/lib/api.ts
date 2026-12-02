@@ -64,7 +64,7 @@ export const api = {
   staff: (names: string[]) => req<{ staff: string[] }>('PUT', '/api/staff', { names }),
   setBean: (bean: string, batch: string, by: string, prod: string, exp: string) => req<{ beans: StoreInfo['beans'] }>('PUT', '/api/beans', { bean, batch, by, prod, exp }),
   setTanks: (tanks: Record<string, Tanks>, pin: string, force = false) => req<{ tanks: Record<string, Tanks> }>('PUT', '/api/tanks', { tanks, pin, force }),
-  emptyTank: (id: string, day: string) => req<{ ok: true; e: number }>('POST', `/api/batches/${id}/empty`, { day }),
+  emptyTank: (id: string, day: string) => req<{ ok: true; e: number; already?: boolean }>('POST', `/api/batches/${id}/empty`, { day }),
   setNA: (slot: string, na: boolean) => req<{ na: string[] }>('PUT', '/api/na', { slot, na }),
   log: (day: string) => req<LogResponse>('GET', `/api/log?day=${day}`),
   saveCheck: (body: { sh: ShiftKey; bean: string; top: number; mid: number; base: number; tds: number; staff: string; fix: Fix }) =>

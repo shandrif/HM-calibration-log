@@ -428,7 +428,11 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
         setDiscardSheet({ id: res.batch.id, day: res.day, label: `${l.group} · ${l.item}${multiTank(view) ? ` · ${t.tank} ${tank}` : ''}` });
       }
     } catch (e) {
-      handleError(e);
+      if (e instanceof ApiError && e.code === 'bad_tank' && e.data.tanks && typeof e.data.tanks === 'object') {
+        // tank settings were changed on another tablet: take the current ones and ask again
+        setStore({ ...store, tanks: e.data.tanks as StoreInfo['tanks'] });
+        toast.error(t.tanksChanged);
+      } else handleError(e);
     } finally {
       setBusySlot(null);
     }
@@ -450,8 +454,8 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
       setAcks(next);
       saveAcks(next);
       haptic(15);
-      // then: how much coffee was thrown from that tank
-      setDiscardSheet({ id: batch.id, day, label: tankName(view, tank) });
+      // then: how much coffee was thrown from that tank (not asked again if it had already been reset)
+      if (!r.already) setDiscardSheet({ id: batch.id, day, label: tankName(view, tank) });
     } catch (e) {
       handleError(e);
     }
@@ -587,7 +591,8 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
     } else {
       const l = slotLabel(t, view.def.slot);
       const go = (tank: number) => withStaff(`${l.group} · ${l.item}${multiTank(view) ? ` · ${t.tank} ${tank}` : ''}`, (name) => void startBatch(view, name, undefined, tank));
-      if (!multiTank(view)) return go(1);
+      // one tank: start in that tank, whatever its number is (a store may keep only tank 5, say)
+      if (!multiTank(view)) return go(tankList(store.tanks, view.def.slot)[0] ?? 1);
       // always ask which tank the new drip goes into (never fill one automatically)
       setTankSheet({ view });
     }
@@ -741,7 +746,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
                             multiTank={multiTank(v)}
                             off={openDown(downs, v.def.slot)}
                             na={isNA(store.na, v.def.slot)}
-                            onResetTank={v.def.kind === 'drip' ? (tk) => tk.current && setEmptySheet({ view: v, tank: tk.tank, batch: tk.current }) : undefined}
+                            onResetTank={v.def.kind === 'drip' ? (tk) => tk.current && (tk.current.id.startsWith('TEST-') ? setTestBatches((all) => all.filter((x) => x.id !== tk.current!.id)) : setEmptySheet({ view: v, tank: tk.tank, batch: tk.current })) : undefined}
                             onNA={() => (isNA(store.na, v.def.slot) ? void setNA(v.def.slot, false) : setNaSheet({ view: v }))}
                             onShot={v.def.kind === 'espresso' ? () => v.current && setShotSheet({ view: v, batch: v.current, d1: 0, d2: 0 }) : undefined}
                             onPower={() => onPower(v)}
@@ -749,7 +754,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
                             onPrimary={() => onPrimary(v)}
                             onUndo={() => v.latest && void voidBatch(v.latest)}
                             onMenu={() => {
-                              const live = v.tanks.filter((tk) => tk.current && tk.phase !== 'expired' && tk.phase !== 'none').map((tk) => tk.current!);
+                              const live = v.tanks.filter((tk) => tk.current && tk.phase !== 'expired' && tk.phase !== 'none').map((tk) => tk.current!).filter((b) => !b.id.startsWith('TEST-'));
                               if (live.length) setResetSheet({ batches: live, pick: live.length === 1 ? live[0].id : undefined });
                             }}
                           />
