@@ -395,20 +395,34 @@ app.post('/api/batches/:id/shots', requireStore, async (c) => {
     .bind(day, store.id, id)
     .first<{ k: number; v: string }>();
   if (!hit) return err(c, 404, 'not_found');
-  const b = safeJson<Batch>(hit.v, {} as Batch);
-  if (!b.s?.startsWith('espresso') || b.v) return err(c, 409, 'not_espresso');
+  const cur = safeJson<Batch>(hit.v, {} as Batch);
+  if (!cur.s?.startsWith('espresso') || cur.v) return err(c, 409, 'not_espresso');
   const now = Date.now();
-  b.s1 = (b.s1 ?? 0) + d1;
-  b.s2 = (b.s2 ?? 0) + d2;
-  b.st = [...(b.st ?? []), ...Array.from({ length: d1 + d2 }, () => now)].slice(-40);
-  const res = await c.env.DB.prepare(
-    `UPDATE days SET batches = json_set(batches, '$[' || CAST(?4 AS INTEGER) || ']', json(?5))
-     WHERE day = ?1 AND store_id = ?2 AND json_extract(batches, '$[' || CAST(?4 AS INTEGER) || '].id') = ?3`,
+  // Counters and the timestamp list are updated inside the UPDATE itself (not read-modify-write
+  // in the Worker), so two taps at once, or a void/discard landing in between, can't overwrite
+  // each other. st keeps the last 40 timestamps, as before.
+  const p = `'$[' || CAST(?4 AS INTEGER) || ']`;
+  const row = await c.env.DB.prepare(
+    `UPDATE days SET batches = json_set(batches,
+        ${p}.s1', COALESCE(json_extract(batches, ${p}.s1'), 0) + CAST(?5 AS INTEGER),
+        ${p}.s2', COALESCE(json_extract(batches, ${p}.s2'), 0) + CAST(?6 AS INTEGER),
+        ${p}.st', json((SELECT json_group_array(v) FROM (
+          SELECT o, v FROM (
+            SELECT o, v FROM (
+              SELECT CAST(key AS INTEGER) AS o, value AS v FROM json_each(COALESCE(json_extract(batches, ${p}.st'), '[]'))
+              UNION ALL
+              SELECT 1000000 + n, CAST(?7 AS INTEGER) FROM (WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < ?5 + ?6) SELECT n FROM r)
+            ) ORDER BY o DESC LIMIT 40
+          ) ORDER BY o
+        ))))
+     WHERE day = ?1 AND store_id = ?2 AND json_extract(batches, ${p}.id') = ?3
+       AND json_extract(batches, ${p}.v') IS NULL
+     RETURNING json_extract(batches, ${p}') AS b`,
   )
-    .bind(day, store.id, id, hit.k, JSON.stringify(b))
-    .run();
-  if (!res.meta.changes) return err(c, 409, 'conflict');
-  return c.json({ now, batch: b });
+    .bind(day, store.id, id, hit.k, d1, d2, now)
+    .first<{ b: string }>();
+  if (!row) return err(c, 409, 'conflict');
+  return c.json({ now, batch: safeJson<Batch>(row.b, cur) });
 });
 
 /** Reset a tank to 00:00: its batch ends now and is logged as emptied (one row written). */
@@ -436,15 +450,35 @@ app.put('/api/beans', requireStore, async (c) => {
   if (b.prod > today) return err(c, 400, 'prod_in_future');
   if (b.exp < b.prod) return err(c, 400, 'exp_before_prod');
   if (b.exp < today) return err(c, 409, 'bag_expired', { exp: b.exp });
-  const beans = safeJson<Partial<Record<BeanKey, BeanBatch>>>(store.beans, {});
-  const prev = beans[bean];
-  const recent = [prev?.cur, ...(prev?.recent ?? [])].filter((x): x is string => !!x && x !== batch);
-  beans[bean] = { cur: batch, recent: [...new Set(recent)].slice(0, 6), at: Date.now(), by, prod: b.prod, exp: b.exp };
-  await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE stores SET beans = ?1 WHERE id = ?2').bind(JSON.stringify(beans), store.id),
-    c.env.DB.prepare('INSERT INTO bean_changes (store_id, bean, batch, by, at, prod, exp) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)').bind(store.id, bean, batch, by, Date.now(), b.prod, b.exp),
-  ]);
-  return c.json({ beans });
+  // Only this bean's entry is written (json_set), and only if it is still what was read, so
+  // changes to other beans, or a concurrent change to this one, are never overwritten.
+  // The audit row is inserted only when the update applied. On a clash re-read and retry.
+  let current = store.beans;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (attempt) {
+      const row = await c.env.DB.prepare('SELECT beans FROM stores WHERE id = ?1').bind(store.id).first<{ beans: string }>();
+      current = row?.beans ?? '{}';
+    }
+    const prev = safeJson<Partial<Record<BeanKey, BeanBatch>>>(current, {})[bean];
+    const recent = [prev?.cur, ...(prev?.recent ?? [])].filter((x): x is string => !!x && x !== batch);
+    const at = Date.now();
+    const entry = JSON.stringify({ cur: batch, recent: [...new Set(recent)].slice(0, 6), at, by, prod: b.prod, exp: b.exp });
+    const prevJson = prev === undefined ? null : JSON.stringify(prev);
+    const [upd] = await c.env.DB.batch<{ beans: string }>([
+      c.env.DB.prepare(
+        `UPDATE stores SET beans = json_set(beans, '$.' || ?2, json(?3))
+         WHERE id = ?1 AND json_extract(beans, '$.' || ?2) IS json(?4)
+         RETURNING beans`,
+      ).bind(store.id, bean, entry, prevJson),
+      c.env.DB.prepare(
+        `INSERT INTO bean_changes (store_id, bean, batch, by, at, prod, exp)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?7, ?8 WHERE json_extract((SELECT beans FROM stores WHERE id = ?1), '$.' || ?2) = json(?6)`,
+      ).bind(store.id, bean, batch, by, at, entry, b.prod, b.exp),
+    ]);
+    const row = upd.results[0];
+    if (row) return c.json({ beans: safeJson<Partial<Record<BeanKey, BeanBatch>>>(row.beans, {}) });
+  }
+  return err(c, 409, 'conflict');
 });
 
 /** Store changes its number of drip tanks; the store PIN is required (same lock-out as sign-in). */
@@ -964,14 +998,13 @@ async function refreshUsage(env: Env): Promise<UsageSnapshot> {
 
 const REMINDER_SPREAD = 5;
 
-/** Once per shift, an hour after it starts: remind stores that have not done their grind check. */
-async function sendCheckReminders(env: Env, scheduled: number) {
-  if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) return;
+/** Once per shift, an hour after it starts: stores that have not done their grind check (to be reminded). */
+async function checkReminderStores(env: Env, scheduled: number): Promise<number[]> {
   const minute = Math.floor(scheduled / 60000) * 60000;
   const cur = shiftOf(minute, tz(env));
   // spread over 5 minutes (a fifth of the stores each minute) so no single run sends every notification
   const slot = (minute - cur.start - CHECK_GRACE_MS) / 60000;
-  if (slot < 0 || slot >= REMINDER_SPREAD || cur.start < CHECKS_SINCE_MS) return;
+  if (slot < 0 || slot >= REMINDER_SPREAD || cur.start < CHECKS_SINCE_MS) return [];
   const { results } = await env.DB.prepare(
     `SELECT DISTINCT s.id AS sid, s.na, s.espresso_mode,
             (SELECT group_concat(DISTINCT bean) FROM checks k WHERE k.store_id = s.id AND k.sd = ?1 AND k.sh = ?2) AS done
@@ -981,12 +1014,11 @@ async function sendCheckReminders(env: Env, scheduled: number) {
     .bind(cur.day, cur.sh, REMINDER_SPREAD, slot)
     .all<{ sid: number; na: string; espresso_mode: EspressoMode; done: string | null }>();
   // remind only stores that still miss a bean they actually serve
-  const late = results.filter((r) => checkBeans(r).some((b) => !(r.done ?? '').split(',').includes(b)));
-  await tickleStores(env, late.map((r) => r.sid));
+  return results.filter((r) => checkBeans(r).some((b) => !(r.done ?? '').split(',').includes(b))).map((r) => r.sid);
 }
 
-async function sendExpiryPushes(env: Env, scheduled: number) {
-  if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) return;
+/** Stores with a batch that expired during the last minute (to be tickled). */
+async function expiredBatchStores(env: Env, scheduled: number): Promise<number[]> {
   const end = Math.floor(scheduled / 60000) * 60000;
   const start = end - 60000;
   const [today, yesterday] = todayAndYesterday(env, end);
@@ -1011,18 +1043,55 @@ async function sendExpiryPushes(env: Env, scheduled: number) {
   )
     .bind(today, yesterday, start, end)
     .all<{ sid: number }>();
-  await tickleStores(env, results.map((r) => r.sid));
+  return results.map((r) => r.sid);
+}
+
+/**
+ * Workers Free allows 50 subrequests per invocation; past that every fetch throws (and the
+ * catch below would swallow it, so those devices silently got nothing). The minute job makes
+ * at most 5 D1 calls (2 store lookups, 1 backlog + subscription batch, 1 backlog write,
+ * 1 cleanup batch), so cap push fetches at 40 to stay at <= 45 in total.
+ */
+const MAX_PUSHES_PER_RUN = 40;
+/** Endpoints beyond the cap wait in meta('push_pending') for the next minute. */
+const PUSH_BACKLOG_KEY = 'push_pending';
+
+/** Every-minute job: expiry tickles and grind-check reminders, sent as one capped fan-out. */
+async function minutePushes(env: Env, scheduled: number) {
+  if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) return;
+  const [expired, reminders] = await Promise.all([expiredBatchStores(env, scheduled), checkReminderStores(env, scheduled)]);
+  await tickleStores(env, [...new Set([...expired, ...reminders])]);
 }
 
 async function tickleStores(env: Env, ids: number[]) {
-  if (!ids.length || !env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) return;
-  const subs = await env.DB.prepare(`SELECT endpoint FROM push_subs WHERE store_id IN (${ids.map((_, i) => `?${i + 1}`).join(',')})`)
-    .bind(...ids)
-    .all<{ endpoint: string }>();
+  if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) return;
+  // One D1 call: the backlog left by an earlier run, and the subscriptions of the given stores
+  // plus those backlog endpoints that are still subscribed. Backlog goes first so a deferred
+  // device waits at most a minute or two.
+  const pendingSql = `SELECT value FROM json_each(COALESCE((SELECT v FROM meta WHERE k = '${PUSH_BACKLOG_KEY}'), '[]'))`;
+  const storeSql = ids.length ? `store_id IN (${ids.map((_, i) => `?${i + 1}`).join(',')}) OR ` : '';
+  const [backlogRes, subsRes] = await env.DB.batch<{ n: number } | { endpoint: string }>([
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM (${pendingSql})`),
+    env.DB.prepare(
+      `SELECT endpoint FROM push_subs WHERE ${storeSql}endpoint IN (${pendingSql})
+       ORDER BY endpoint IN (${pendingSql}) DESC, created_at`,
+    ).bind(...ids),
+  ]);
+  const hadBacklog = ((backlogRes.results[0] as { n: number } | undefined)?.n ?? 0) > 0;
+  const subs = subsRes.results as { endpoint: string }[];
+  if (!subs.length && !hadBacklog) return;
+  const now = subs.slice(0, MAX_PUSHES_PER_RUN);
+  const later = subs.slice(MAX_PUSHES_PER_RUN).map((r) => r.endpoint);
+  if (later.length || hadBacklog) {
+    await env.DB.prepare(`INSERT INTO meta (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = excluded.v`)
+      .bind(PUSH_BACKLOG_KEY, JSON.stringify(later))
+      .run();
+  }
+  if (later.length) console.warn(`push fan-out capped: sending ${now.length}, deferred ${later.length} to next minute`);
   const subject = env.PUBLIC_ORIGIN || 'https://hm-calibration.workers.dev';
   const gone: string[] = [];
   await Promise.all(
-    subs.results.map(async ({ endpoint }) => {
+    now.map(async ({ endpoint }) => {
       try {
         const alive = await sendTickle(endpoint, { publicKey: env.VAPID_PUBLIC_KEY, privateJwk: env.VAPID_PRIVATE_JWK!, subject });
         if (!alive) gone.push(endpoint);
@@ -1150,8 +1219,7 @@ export default {
     else if (event.cron === '7 */3 * * *') {
       if (env.ANALYTICS_TOKEN && env.ACCOUNT_ID) ctx.waitUntil(refreshUsage(env).then(() => undefined));
     } else {
-      ctx.waitUntil(sendExpiryPushes(env, event.scheduledTime));
-      ctx.waitUntil(sendCheckReminders(env, event.scheduledTime));
+      ctx.waitUntil(minutePushes(env, event.scheduledTime));
     }
   },
 } satisfies ExportedHandler<Env>;
