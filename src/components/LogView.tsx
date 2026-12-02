@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { EmptyArt } from './EmptyArt';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import { type Batch, type Check, type Down, type StoreInfo, serviceTenths, fmtTds, fmtTenths, formatDose, thrownTenths, slotsFor, dripTenths, tanksFor, tankList } from '../../shared/config';
@@ -196,7 +197,10 @@ export function LogView({
             ))}
           </div>
         ) : sorted.length === 0 ? (
-          <p className="empty">{t.noEntries}</p>
+          <div className="empty-state">
+            <EmptyArt />
+            <p className="empty">{t.noEntries}</p>
+          </div>
         ) : (
           <LogSections batches={sorted} now={now} tanks={store.tanks} />
         )}

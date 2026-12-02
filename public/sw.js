@@ -1,6 +1,10 @@
 /* HM Calibration Log service worker: offline shell + expiry notifications. */
-const CACHE = 'hm-shell-v3';
-const SHELL = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png'];
+const CACHE = 'hm-shell-v5';
+// spoken expiry announcements (one file per item / tank), kept for offline use
+const VOICE = ['espresso', 'espresso_hot', 'espresso_cold'].concat(
+  ['hot_drip', 'iced_drip'].flatMap((st) => ['ethiopian', 'brazilian'].flatMap((b) => [`${st}_${b}`, ...[1, 2, 3, 4, 5, 6].map((n) => `${st}_${b}_t${n}`)])),
+).map((n) => `/voice/expired_${n}.mp3`);
+const SHELL = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', ...VOICE];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -17,6 +21,29 @@ self.addEventListener('fetch', (e) => {
   if (e.request.mode === 'navigate') {
     // network first, cached shell when offline
     e.respondWith(fetch(e.request).catch(() => caches.match('/')));
+    return;
+  }
+  if (url.pathname.startsWith('/voice/')) {
+    // spoken announcements: cache first, and answer Range requests with 206 (Safari/iPad audio needs it)
+    e.respondWith(
+      (async () => {
+        let res = await caches.match(url.pathname);
+        if (!res) {
+          res = await fetch(url.pathname);
+          if (res.ok) caches.open(CACHE).then((c) => c.put(url.pathname, res.clone()));
+        }
+        const range = /^bytes=(\d+)-(\d*)$/.exec(e.request.headers.get('range') || '');
+        if (!range || !res.ok) return res;
+        const buf = await res.arrayBuffer();
+        const start = Number(range[1]);
+        const end = Math.min(range[2] ? Number(range[2]) : buf.byteLength - 1, buf.byteLength - 1);
+        if (start >= buf.byteLength) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${buf.byteLength}` } });
+        return new Response(buf.slice(start, end + 1), {
+          status: 206,
+          headers: { 'Content-Type': 'audio/mpeg', 'Content-Range': `bytes ${start}-${end}/${buf.byteLength}`, 'Content-Length': String(end - start + 1) },
+        });
+      })(),
+    );
     return;
   }
   if (url.pathname.startsWith('/assets/')) {

@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import { adminApi, ApiError, type AdminOverview, type AdminStore } from '../lib/api';
 import { Logo } from '../components/Logo';
+import { IconAlert } from '../components/Icons';
 import { Sheet } from '../components/Sheet';
 import { LogView } from '../components/LogView';
 import { getFix } from '../lib/geo';
@@ -117,6 +118,7 @@ export function Admin() {
           <WastePanel stores={filtered} today={data.today} filterNote={[filter.city, filter.rom, filter.area_manager, q.trim()].filter(Boolean).join(' · ')} />
         ) : (
           <>
+        <Kpis data={data} />
         <Usage data={data} onRefresh={load} />
 
         <section className="card">
@@ -293,6 +295,33 @@ function toInfo(s: AdminStore): StoreInfo {
   };
 }
 
+/** Today at a glance: four numbers above the details (stores logging, batches, waste, stores away). */
+function Kpis({ data }: { data: AdminOverview }) {
+  const active = data.stores.filter((s) => s.active).length;
+  const logging = data.stats.filter((s) => s.logs > 0).length;
+  const batches = data.stats.reduce((a, s) => a + s.logs, 0);
+  const voided = data.stats.reduce((a, s) => a + s.voided, 0);
+  const litres = data.stats.reduce((a, s) => a + s.discarded_ml, 0) / 1000;
+  const away = data.stats.reduce((a, s) => a + (s.away ?? 0), 0);
+  const cards: { label: string; value: string; sub: string }[] = [
+    { label: 'Stores logging today', value: String(logging), sub: `of ${active} active stores` },
+    { label: 'Batches logged', value: batches.toLocaleString('en-US'), sub: voided ? `${voided} undone` : 'none undone' },
+    { label: 'Coffee discarded', value: `${litres.toFixed(1)} L`, sub: 'recorded today' },
+    { label: 'Logged away from store', value: String(away), sub: 'more than 100 m past the radius' },
+  ];
+  return (
+    <div className="kpis">
+      {cards.map((c) => (
+        <div className="kpi" key={c.label}>
+          <span className="kpi-label">{c.label}</span>
+          <span className="kpi-value num">{c.value}</span>
+          <span className="kpi-sub">{c.sub}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Usage({ data, onRefresh }: { data: AdminOverview; onRefresh: () => void }) {
   const u = data.usage;
   const paid = data.limits.plan === 'paid';
@@ -331,7 +360,7 @@ function Usage({ data, onRefresh }: { data: AdminOverview; onRefresh: () => void
       </div>
       {hot.length > 0 && (
         <div className="warn" role="alert">
-          ⚠️ {hot.map((h) => h.label).join(', ')} {hot.length > 1 ? 'are' : 'is'} above {Math.round(data.warnAt * 100)}%{' '}
+          <IconAlert /> {hot.map((h) => h.label).join(', ')} {hot.length > 1 ? 'are' : 'is'} above {Math.round(data.warnAt * 100)}%{' '}
           {paid ? 'of what the plan includes this month. Usage above it is billed as extra; nothing stops working.' : 'of the free limit. Plan the move to Workers Paid ($5/month).'}
         </div>
       )}

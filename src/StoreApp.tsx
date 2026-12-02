@@ -6,19 +6,21 @@ import { api, ApiError } from './lib/api';
 import { useI18n, fmt, slotLabel } from './lib/i18n';
 import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration, addDays, formatDay } from './lib/time';
 import { useWakeLock } from './lib/wakelock';
-import { unlockAudio, startAlarm, stopAlarm, chime, onSoundBlocked, resumeAlarmIfNeeded } from './lib/sound';
+import { unlockAudio, startAlarm, stopAlarm, chime, onSoundBlocked, resumeAlarmIfNeeded, expiredClip } from './lib/sound';
 import { haptic } from './lib/haptics';
 import { slotView, loadAcks, saveAcks, ls, lsSet, tankOf, type SlotView, type TankView } from './lib/board';
 import { Tile } from './components/Tile';
 import { Grams } from './components/Grams';
 import { Sheet } from './components/Sheet';
+import { DatePanel } from './components/DatePanel';
 import { DoseStepper } from './components/DoseStepper';
 import { Logo } from './components/Logo';
-import { IconBoard, IconLog, IconMore, IconBell, IconPlus, IconUser, IconMinus, IconChevron } from './components/Icons';
+import { IconBoard, IconLog, IconMore, IconBell, IconPlus, IconUser, IconMinus, IconChevron, IconVolume } from './components/Icons';
 import { LoginView } from './components/LoginView';
 import { LogView } from './components/LogView';
 import { GrindCard, GrindSheet, type CheckInput } from './components/GrindCheck';
 import { MoreView } from './components/MoreView';
+import MeniscusTabBar from './components/MeniscusTabBar';
 
 type Tab = 'board' | 'log' | 'more';
 const TAB_ORDER: Tab[] = ['board', 'log', 'more'];
@@ -27,6 +29,56 @@ const TAB_VARIANTS = {
   enter: (d: number) => ({ opacity: 0, x: d * 40 }),
   center: { opacity: 1, x: 0, transition: { duration: 0.3, ease: [0.23, 1, 0.32, 1] as [number, number, number, number] } },
   exit: (d: number) => ({ opacity: 0, x: d * -24, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] as [number, number, number, number] } }),
+};
+
+/** Light or dark, following the device (and the data-theme override the stylesheet understands). */
+function useDarkTheme() {
+  const read = () => {
+    const t = document.documentElement.dataset.theme;
+    if (t === 'light') return false;
+    if (t === 'dark') return true;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  };
+  const [dark, setDark] = useState(read);
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const on = () => setDark(read());
+    mq.addEventListener('change', on);
+    const mo = new MutationObserver(on);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => {
+      mq.removeEventListener('change', on);
+      mo.disconnect();
+    };
+  }, []);
+  return dark;
+}
+
+/** Tab icons for the Meniscus bar (the same drawings as IconBoard, IconLog and IconMore). */
+const MN_ICONS: Record<Tab, React.ReactNode> = {
+  board: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="2" />
+      <rect x="14" y="3" width="7" height="7" rx="2" />
+      <rect x="3" y="14" width="7" height="7" rx="2" />
+      <rect x="14" y="14" width="7" height="7" rx="2" />
+    </>
+  ),
+  log: (
+    <>
+      <path d="M8 6h13M8 12h13M8 18h13" />
+      <circle cx="3.5" cy="6" r="1" />
+      <circle cx="3.5" cy="12" r="1" />
+      <circle cx="3.5" cy="18" r="1" />
+    </>
+  ),
+  more: (
+    <>
+      <circle cx="5" cy="12" r="1.5" />
+      <circle cx="12" cy="12" r="1.5" />
+      <circle cx="19" cy="12" r="1.5" />
+    </>
+  ),
 };
 
 export function StoreApp() {
@@ -232,6 +284,21 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
       ),
     [views, acks, now, downs, store.na],
   );
+  // The Board tab carries a live ring: the most urgent timer (expired count when something has expired)
+  const dock = useMemo(() => {
+    if (alarming.length) return { state: 'expired' as const, p: 1, n: alarming.length };
+    let best: TankView | null = null;
+    for (const v of views) {
+      if (isNA(store.na, v.def.slot) || openDown(downs, v.def.slot)) continue;
+      for (const tk of v.tanks) {
+        if (tk.current && (tk.phase === 'brewing' || tk.phase === 'fresh' || tk.phase === 'soon') && (!best || tk.remaining < best.remaining)) best = tk;
+      }
+    }
+    return best ? { state: (best.phase === 'soon' ? 'soon' : 'running') as 'soon' | 'running', p: Math.min(1, Math.max(0, best.phase === 'brewing' ? best.progress : 1 - best.progress)), n: 0 } : null;
+  }, [alarming.length, views, store.na, downs]);
+  const dark = useDarkTheme();
+  // the bar is always laid out left to right; for Arabic the order is mirrored so Board stays on the reading start side
+  const mnOrder: Tab[] = lang === 'ar' ? ['more', 'log', 'board'] : ['board', 'log', 'more'];
   // Sound needs a tap before browsers allow it: unlock on every tap anywhere (sign-in, gate, tiles…).
   useEffect(() => {
     const onTap = () => unlockAudio();
@@ -250,11 +317,29 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
   useEffect(() => onSoundBlocked(setSoundBlocked), []);
   // Start even before the "Tap to begin" screen is dismissed: if the browser blocks it,
   // the next tap anywhere starts it.
+  // one spoken announcement per expired item (tank number only when the store has several tanks)
+  const alarmClipsKey = alarming.map(({ v, tk }) => expiredClip(v.def.slot, multiTank(v) ? tk.tank : null)).join(',');
   useEffect(() => {
-    if (alarming.length) startAlarm();
+    if (alarmClipsKey) startAlarm(alarmClipsKey.split(','));
     else stopAlarm();
-  }, [alarming.length]);
+  }, [alarmClipsKey]);
 
+  const [stackOpen, setStackOpen] = useState(false);
+  useEffect(() => {
+    if (alarming.length < 2) setStackOpen(false);
+  }, [alarming.length]);
+  const alarmName = (v: SlotView, tk: TankView) => {
+    const l = slotLabel(t, v.def.slot);
+    const name = v.def.group === 'espresso' ? l.group + ' ' + l.item : l.group + ' · ' + l.item;
+    return multiTank(v) ? `${name} (${t.tank} ${tk.tank})` : name;
+  };
+  const ackOne = (id: string) => {
+    haptic(20);
+    const next = new Set(acks);
+    next.add(id);
+    setAcks(next);
+    saveAcks(next);
+  };
   const ackAll = () => {
     haptic(20);
     const next = new Set(acks);
@@ -541,30 +626,44 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
       <AnimatePresence>
         {alarming.length > 0 && (
           <motion.div
-            className="alarm-bar"
+            className="alarm-bar alarm-stack"
+            data-n={Math.min(alarming.length, 3)}
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
             role="alert"
           >
-            <IconBell />
-            <span className="alarm-text">
-              {fmt(t.alarmActive, { n: alarming.length })}:{' '}
-              {alarming.map(({ v, tk }) => {
-                const l = slotLabel(t, v.def.slot);
-                const name = v.def.group === 'espresso' ? l.group + ' ' + l.item : l.group + ' · ' + l.item;
-                return multiTank(v) ? `${name} (${t.tank} ${tk.tank})` : name;
-              }).join(', ')}
-            </span>
-            {soundBlocked ? (
-              <button className="btn btn-light alarm-sound" onClick={() => unlockAudio()}>
-                🔊 {t.tapForSound}
+            <div className="alarm-row">
+              <IconBell />
+              <button type="button" className="alarm-main" aria-expanded={stackOpen} disabled={alarming.length < 2} onClick={() => setStackOpen((o) => !o)}>
+                <b className="alarm-name">{alarmName(alarming[0].v, alarming[0].tk)}</b>
+                <span className="alarm-sub">
+                  {fmt(t.alarmActive, { n: alarming.length })}
+                  {alarming.length > 1 && <span className="alarm-more"> · {t.alarmMore}</span>}
+                </span>
               </button>
-            ) : (
-              <button className="btn btn-light" onClick={ackAll}>
-                {t.stopAlarm}
-              </button>
+              {soundBlocked ? (
+                <button className="btn btn-light alarm-sound" onClick={() => unlockAudio()}>
+                  <IconVolume /> {t.tapForSound}
+                </button>
+              ) : (
+                <button className="btn btn-light" onClick={ackAll}>
+                  {t.stopAlarm}
+                </button>
+              )}
+            </div>
+            {stackOpen && alarming.length > 1 && (
+              <ul className="alarm-list">
+                {alarming.map(({ v, tk }) => (
+                  <li key={tk.current!.id}>
+                    <span>{alarmName(v, tk)}</span>
+                    <button type="button" className="alarm-silence" onClick={() => ackOne(tk.current!.id)}>
+                      {t.silence}
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
           </motion.div>
         )}
@@ -682,6 +781,26 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
         </AnimatePresence>
       </main>
 
+      <div className="mn-bar" dir="ltr">
+        <MeniscusTabBar
+          items={mnOrder.map((k) => ({
+            label: k === 'board' ? t.board : k === 'log' ? t.logShort : t.more,
+            icon: MN_ICONS[k],
+            accent: k === 'board' ? (dock?.state === 'expired' ? '#ef6a5a' : dock?.state === 'soon' ? '#f2a65a' : dock?.state === 'running' ? '#8fc4bd' : '#e78a53') : k === 'log' ? '#fbcb97' : '#a9c9c5',
+            badge:
+              k === 'board' && dock
+                ? dock.n > 0
+                  ? { n: dock.n, color: 'var(--red)' }
+                  : { color: dock.state === 'soon' ? 'var(--tan-deep)' : 'var(--teal-deep)' }
+                : undefined,
+          }))}
+          value={mnOrder.indexOf(tab)}
+          onChange={(i) => goTab(mnOrder[i])}
+          theme={dark ? 'dark' : 'light'}
+          height={72}
+          ariaLabel="Main"
+        />
+      </div>
       <nav className="tabbar" aria-label="Main">
         {(
           [
@@ -689,13 +808,35 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
             ['log', t.logShort, <IconLog key="l" />],
             ['more', t.more, <IconMore key="m" />],
           ] as const
-        ).map(([k, label, icon]) => (
-          <button key={k} className="tab" data-active={tab === k || undefined} onClick={() => goTab(k)} aria-current={tab === k ? 'page' : undefined}>
-            {icon}
-            <span>{label}</span>
-            {tab === k && <motion.span layoutId="tab-dot" className="tab-dot" transition={{ type: 'spring', duration: 0.35, bounce: 0.15 }} />}
-          </button>
-        ))}
+        ).map(([k, label, icon]) => {
+          const active = tab === k;
+          const ring =
+            k === 'board' && dock ? (
+              <span
+                className="tab-ring"
+                aria-hidden
+                style={{ '--p': dock.p, '--ring-c': dock.state === 'expired' ? 'var(--red)' : dock.state === 'soon' ? 'var(--tan-deep)' : 'var(--teal-deep)' } as React.CSSProperties}
+              />
+            ) : null;
+          return (
+            <button key={k} className="tab" data-active={active || undefined} onClick={() => goTab(k)} aria-current={active ? 'page' : undefined}>
+              {active ? (
+                <motion.span layoutId="tab-bead" className="tab-bead" transition={{ type: 'spring', stiffness: 420, damping: 30 }}>
+                  {icon}
+                  {ring}
+                </motion.span>
+              ) : (
+                <span className="tab-icon">
+                  {icon}
+                  {ring}
+                </span>
+              )}
+              <span className="tab-label">{label}</span>
+              {active && <motion.span layoutId="tab-dot" className="tab-dot" transition={{ type: 'spring', duration: 0.35, bounce: 0.15 }} />}
+              {k === 'board' && dock && dock.n > 0 && <span className="tab-badge">{dock.n}</span>}
+            </button>
+          );
+        })}
       </nav>
 
       {/* ------------------------------------------------ sheets */}
@@ -1077,6 +1218,18 @@ function BeanStrip({ beans, hidden, today, onPick }: { beans: StoreInfo['beans']
   );
 }
 
+/** "12 Nov 2026" in the store's language. */
+function bagDay(day: string, lang: 'en' | 'ar') {
+  return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(day + 'T12:00:00Z'));
+}
+
+/** Same day n months later (clamped by the date itself). */
+function plusMonths(day: string, n: number) {
+  const d = new Date(day + 'T00:00:00Z');
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return d.toISOString().slice(0, 10);
+}
+
 function BeanSheet({
   state,
   current,
@@ -1095,6 +1248,7 @@ function BeanSheet({
   const [prod, setProd] = useState('');
   const [exp, setExp] = useState('');
   const [saving, setSaving] = useState(false);
+  const [dateOpen, setDateOpen] = useState<null | 'prod' | 'exp'>(null);
   useEffect(() => {
     if (!state) return;
     // a bag without dates yet: keep its batch number and just ask for the dates
@@ -1102,6 +1256,7 @@ function BeanSheet({
     setValue(keep ? current!.cur : '');
     setProd('');
     setExp('');
+    setDateOpen(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
   if (!state) return <Sheet open={false} onOpenChange={() => {}} title="">{null}</Sheet>;
@@ -1173,14 +1328,58 @@ function BeanSheet({
           </div>
         )}
         <div className="bag-dates">
-          <label className="field">
-            <span>{t.prodDate}</span>
-            <input className="input num" type="date" value={prod} max={today} onChange={(e) => setProd(e.target.value)} />
-          </label>
-          <label className="field">
-            <span>{t.expDate}</span>
-            <input className="input num" type="date" value={exp} min={prod || today} onChange={(e) => setExp(e.target.value)} />
-          </label>
+          {(['prod', 'exp'] as const).map((f) => {
+            const v = f === 'prod' ? prod : exp;
+            return (
+              <div className="field" key={f}>
+                <span id={`bag-${f}-label`}>{f === 'prod' ? t.prodDate : t.expDate}</span>
+                <button
+                  type="button"
+                  className="input date-btn num"
+                  data-empty={!v || undefined}
+                  data-active={dateOpen === f || undefined}
+                  aria-labelledby={`bag-${f}-label`}
+                  aria-expanded={dateOpen === f}
+                  onClick={() => setDateOpen(dateOpen === f ? null : f)}
+                >
+                  <span>{v ? bagDay(v, lang) : t.selectDate}</span>
+                  <IconChevron dir={dateOpen === f ? 'up' : 'down'} />
+                </button>
+              </div>
+            );
+          })}
+          {dateOpen && (
+            <DatePanel
+              key={dateOpen}
+              value={dateOpen === 'prod' ? prod : exp}
+              focus={dateOpen === 'prod' ? today : prod || today}
+              presets={
+                dateOpen === 'prod'
+                  ? [
+                      { label: t.today, day: today },
+                      { label: t.yesterday, day: addDays(today, -1) },
+                    ]
+                  : [
+                      { label: t.inSixMonths, day: plusMonths(prod || today, 6) },
+                      { label: t.inOneYear, day: plusMonths(prod || today, 12) },
+                    ]
+              }
+              min={dateOpen === 'prod' ? addDays(today, -365 * 3) : prod || today}
+              max={dateOpen === 'prod' ? today : addDays(today, 365 * 5)}
+              onSelect={(d) => {
+                if (dateOpen === 'prod') {
+                  setProd(d);
+                  // the expiry can't be before the production date: clear it if it now is, and move on to it
+                  const clearExp = !!exp && exp < d;
+                  if (clearExp) setExp('');
+                  setDateOpen(!exp || clearExp ? 'exp' : null);
+                } else {
+                  setExp(d);
+                  setDateOpen(null);
+                }
+              }}
+            />
+          )}
         </div>
         {dateError && <p className="bag-date-error">{dateError}</p>}
         <button className="btn btn-primary btn-lg" disabled={!ok || saving}>
