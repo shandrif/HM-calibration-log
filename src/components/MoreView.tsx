@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
+import { nowMs } from '../lib/time';
 import { toast } from 'sonner';
-import { type StoreInfo, type Tanks, tankList, packTanks, MAX_TANKS, isNA } from '../../shared/config';
+import { type Batch, type SlotDef, type StoreInfo, type Tanks, tankList, packTanks, MAX_TANKS, isNA } from '../../shared/config';
 import { api } from '../lib/api';
 import { useI18n, fmt, slotLabel } from '../lib/i18n';
 import { Sheet } from './Sheet';
-import { testSound, playVoiceTest, stopVoiceTest } from '../lib/sound';
+import { testSound } from '../lib/sound';
 import { IconBell, IconGlobe, IconX, IconPlus } from './Icons';
 
 /** Where web push can work: Chrome/Edge/Samsung/Firefox, and iPhone/iPad only when opened from the Home Screen (iOS 16.4+). */
@@ -39,7 +40,9 @@ export function MoreView({
   onSaveTanks,
   onSaveStaff,
   onSignOut,
+  alarmTest,
 }: {
+  alarmTest?: AlarmTest;
   store: StoreInfo;
   vapid: string;
   awake: boolean;
@@ -166,7 +169,7 @@ export function MoreView({
         </div>
       </section>
 
-      {store.code === VOICE_TEST_STORE && <VoiceTestCard />}
+      {alarmTest && <AlarmTestCard test={alarmTest} />}
 
       <TanksCard store={store} onSave={onSaveTanks} />
 
@@ -362,58 +365,62 @@ function TanksCard({ store, onSave }: { store: StoreInfo; onSave: (tanks: Record
   );
 }
 
-// ---------------------------------------------------------------- TEMPORARY: voice test for the Aqiq branch only
-const VOICE_TEST_STORE = 'RIY002';
-const VOICE_ITEMS: [string, string][] = [
-  ['espresso', 'Espresso (one machine)'],
-  ['espresso_hot', 'Espresso hot'],
-  ['espresso_cold', 'Espresso cold'],
-  ...(['hot_drip', 'iced_drip'] as const).flatMap((st) =>
-    (['ethiopian', 'brazilian'] as const).flatMap((b) => {
-      const name = `${st === 'hot_drip' ? 'Hot drip' : 'Iced drip'} ${b === 'ethiopian' ? 'Ethiopian' : 'Brazilian'}`;
-      return [[`${st}_${b}`, name] as [string, string], ...[1, 2, 3, 4, 5, 6].map((n) => [`${st}_${b}_t${n}`, `${name} · tank ${n}`] as [string, string])];
-    }),
-  ),
-];
-const VOICE_CLIPS = VOICE_ITEMS.flatMap(([k, name]) => [
-  { url: `/voice/soon_${k}.mp3`, name, kind: '5 min' },
-  { url: `/voice/expired_${k}.mp3`, name, kind: 'Expired' },
-]);
+// ---------------------------------------------------------------- TEMPORARY: alarm test for the Aqiq branch only
+export const VOICE_TEST_STORE = 'RIY002';
+export interface AlarmTest {
+  slots: SlotDef[];
+  tanks: (slot: string) => number[];
+  active: Batch[];
+  set: (slot: string, tank: number, secondsLeft: number) => void;
+  clear: () => void;
+}
 
-function VoiceTestCard() {
-  const [playing, setPlaying] = useState(-1);
-  useEffect(() => () => stopVoiceTest(), []);
-  const play = (from: number, all: boolean) => {
-    if (playing === from && !all) return stopVoiceTest(), setPlaying(-1);
-    const list = all ? VOICE_CLIPS.slice(from) : [VOICE_CLIPS[from]];
-    void playVoiceTest(list.map((c) => c.url), (i) => setPlaying(i < 0 ? -1 : from + i));
+function AlarmTestCard({ test }: { test: AlarmTest }) {
+  const { t } = useI18n();
+  const [now, setNow] = useState(nowMs());
+  useEffect(() => {
+    const i = setInterval(() => setNow(nowMs()), 1000);
+    return () => clearInterval(i);
+  }, []);
+  const left = (slot: string, tank: number) => {
+    const b = test.active.find((x) => x.s === slot && (x.k ?? 1) === tank);
+    if (!b) return '';
+    const s = Math.round((b.x - now) / 1000);
+    return s > 0 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} left` : 'expired';
   };
   return (
     <section className="card voice-test">
-      <h2 className="card-title">Voice test (temporary)</h2>
-      <p className="card-text">Every announcement, one by one. Only this branch sees this card.</p>
+      <h2 className="card-title">Alarm test (temporary)</h2>
+      <p className="card-text">
+        <b>5:30</b> starts a test countdown with 5 min 30 s left: the 5-minute warning is spoken when it reaches 5:00. <b>0:05</b> leaves 5 seconds: then the expiry alarm sounds. The countdown shows on the Board. Test timers stay on this tablet and are not saved in the log.
+      </p>
       <div className="setting">
-        <span className="muted small">{playing >= 0 ? `Playing ${playing + 1} of ${VOICE_CLIPS.length}: ${VOICE_CLIPS[playing].name} · ${VOICE_CLIPS[playing].kind}` : `${VOICE_CLIPS.length} clips`}</span>
-        {playing >= 0 ? (
-          <button className="btn btn-ghost" onClick={() => (stopVoiceTest(), setPlaying(-1))}>Stop</button>
-        ) : (
-          <button className="btn btn-ghost" onClick={() => play(0, true)}>Play all</button>
-        )}
+        <span className="muted small">{test.active.length ? `${test.active.length} test timer${test.active.length > 1 ? 's' : ''} running` : 'No test timers'}</span>
+        <button className="btn btn-ghost" onClick={test.clear} disabled={!test.active.length}>
+          Clear tests
+        </button>
       </div>
       <ul className="voice-list">
-        {VOICE_ITEMS.map(([k, name], r) => (
-          <li key={k}>
-            <span>{name}</span>
-            {[0, 1].map((j) => {
-              const i = r * 2 + j;
-              return (
-                <button key={j} className="btn btn-ghost voice-btn" data-kind={j ? 'exp' : 'soon'} aria-pressed={playing === i} onClick={() => play(i, false)}>
-                  {playing === i ? '■' : '▶'} {VOICE_CLIPS[i].kind}
-                </button>
-              );
-            })}
-          </li>
-        ))}
+        {test.slots.flatMap((d) => {
+          const l = slotLabel(t, d.slot);
+          const name = d.group === 'espresso' ? `${l.group} ${l.item}` : `${l.group} · ${l.item}`;
+          const tanks = d.kind === 'drip' ? test.tanks(d.slot) : [1];
+          return tanks.map((k) => (
+            <li key={`${d.slot}#${k}`}>
+              <span>
+                {name}
+                {d.kind === 'drip' && tanks.length > 1 ? ` · ${t.tank} ${k}` : ''}
+                <small className="muted"> {left(d.slot, k)}</small>
+              </span>
+              <button className="btn btn-ghost voice-btn" data-kind="soon" onClick={() => test.set(d.slot, k, 330)}>
+                5:30
+              </button>
+              <button className="btn btn-ghost voice-btn" data-kind="exp" onClick={() => test.set(d.slot, k, 5)}>
+                0:05
+              </button>
+            </li>
+          ));
+        })}
       </ul>
     </section>
   );

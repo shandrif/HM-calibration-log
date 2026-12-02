@@ -19,7 +19,7 @@ import { IconBoard, IconLog, IconMore, IconBell, IconPlus, IconUser, IconMinus, 
 import { LoginView } from './components/LoginView';
 import { LogView } from './components/LogView';
 import { GrindCard, GrindSheet, type CheckInput } from './components/GrindCheck';
-import { MoreView } from './components/MoreView';
+import { MoreView, VOICE_TEST_STORE } from './components/MoreView';
 import MeniscusTabBar from './components/MeniscusTabBar';
 
 type Tab = 'board' | 'log' | 'more';
@@ -269,7 +269,10 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
   const shiftOrdered = useMemo(() => (lastBy && onShift.includes(lastBy) ? [lastBy, ...onShift.filter((n) => n !== lastBy)] : onShift), [onShift, lastBy]);
 
   const slots = useMemo(() => slotsFor(store.espresso_mode), [store.espresso_mode]);
-  const views = useMemo(() => slots.map((d) => slotView(d, batches, now, tankList(store.tanks, d.slot))), [slots, batches, now, store.tanks]);
+  // TEMPORARY (Aqiq only): test countdowns that live on this device only, to hear the warning and the alarm
+  const [testBatches, setTestBatches] = useState<Batch[]>([]);
+  const boardBatches = useMemo(() => (testBatches.length ? [...batches, ...testBatches] : batches), [batches, testBatches]);
+  const views = useMemo(() => slots.map((d) => slotView(d, boardBatches, now, tankList(store.tanks, d.slot))), [slots, boardBatches, now, store.tanks]);
   const multiTank = (v: SlotView) => v.def.kind === 'drip' && tanksFor(store.tanks, v.def.slot) > 1;
 
   // ---------------------------------------------------------------- alarm
@@ -767,6 +770,23 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
                 onSaveStaff={saveStaffList}
                 onSignOut={onSignOut}
                 geoStatus={geo.status}
+                alarmTest={
+                  store.code === VOICE_TEST_STORE
+                    ? {
+                        slots,
+                        tanks: (slot) => tankList(store.tanks, slot),
+                        active: testBatches,
+                        set: (slot, tank, secs) => {
+                          const n = nowMs();
+                          const drip = slot.includes('_drip');
+                          const b: Batch = { id: `TEST-${slot}-${tank}-${n}`, s: slot, t: n - 1000, r: n - 1000, x: n + secs * 1000, n: 'Test', ...(drip ? { k: tank } : {}) };
+                          setTestBatches((all) => [...all.filter((x) => !(x.s === slot && (x.k ?? 1) === tank)), b]);
+                          toast.success(`Test timer set: ${secs >= 60 ? '5:30' : '0:05'} left`);
+                        },
+                        clear: () => setTestBatches([]),
+                      }
+                    : undefined
+                }
                 onSaveTanks={async (tanks, pin, force) => {
                   try {
                     const r = await api.setTanks(tanks, pin, force);
