@@ -149,7 +149,10 @@ export function preloadVoice() {
   const names = ['espresso', 'espresso_hot', 'espresso_cold'].concat(
     ['hot_drip', 'iced_drip'].flatMap((st) => ['ethiopian', 'brazilian'].flatMap((b) => [`${st}_${b}`, ...[1, 2, 3, 4, 5, 6].map((n) => `${st}_${b}_t${n}`)])),
   );
-  for (const n of names) void clipUrl(`/voice/expired_${n}.mp3`);
+  for (const n of names) {
+    void clipUrl(`/voice/expired_${n}.mp3`);
+    void clipUrl(`/voice/soon_${n}.mp3`);
+  }
 }
 
 type ClipResult = 'ended' | 'blocked' | 'interrupted' | 'failed';
@@ -241,6 +244,11 @@ async function voiceLoop() {
         }
         if (r === 'failed') await buzzOnce(el); // never silent; the voice is tried again on the next round
         await sleep(700);
+        // a 5-minute warning that came in meanwhile is said once, between the expiry announcements
+        while (pendingSoon.length && alarmWanted && run === voiceRun) {
+          await saySoon(el, pendingSoon.shift()!);
+          await sleep(700);
+        }
       }
       await sleep(2500);
     }
@@ -290,14 +298,59 @@ export function startAlarm(clips: string[] = []) {
 }
 
 export function stopAlarm() {
+  const wasSounding = alarmWanted;
   alarmWanted = false;
   voiceClips = [];
   voiceRun++;
   voiceRunning = false;
   setBlocked(false);
-  if (alarmEl && !alarmEl.paused) alarmEl.pause();
-  if (alarmEl) alarmEl.currentTime = 0;
+  // only silence the alarm itself: a 5-minute warning that is being said keeps playing
+  if (wasSounding && alarmEl && !alarmEl.paused) alarmEl.pause();
+  if (wasSounding && alarmEl) alarmEl.currentTime = 0;
   if ('vibrate' in navigator) navigator.vibrate?.(0);
+  if (pendingSoon.length) void soonLoop();
+}
+
+// ---- 5-minute warnings: said once per item when it has five minutes left (no repeat, no buzzer)
+let pendingSoon: string[] = [];
+let soonRunning = false;
+
+/** Spoken 5-minute warning for an item: same naming as expiredClip. */
+export const soonClip = (slot: string, tank: number | null) => `/voice/soon_${slot.replace(':', '_')}${tank ? `_t${tank}` : ''}.mp3`;
+
+/** Say each warning once. While an expiry alarm is sounding, they are said between its announcements. */
+export function announceSoon(clips: string[]) {
+  for (const c of clips) if (!pendingSoon.includes(c)) pendingSoon.push(c);
+  preloadVoice();
+  if (alarmWanted && voiceClips.length) return; // the alarm loop picks them up
+  void soonLoop();
+}
+
+/** One warning: tried twice; if it still can't play, the soft "expiring soon" chime instead. */
+async function saySoon(el: HTMLAudioElement, url: string) {
+  for (let i = 0; i < 2; i++) {
+    let r = await playClip(el, url);
+    if (r === 'interrupted' && !alarmWanted) r = await playClip(el, url);
+    if (r === 'ended') return;
+    if (r === 'blocked' || alarmWanted) break; // no sound allowed yet, or the expiry alarm took over the speaker
+    clipBlobs.delete(url);
+    await sleep(400);
+  }
+  if (!alarmWanted) chime('soon');
+}
+
+async function soonLoop() {
+  if (soonRunning) return;
+  soonRunning = true;
+  const el = element();
+  try {
+    while (pendingSoon.length && !alarmWanted) {
+      await saySoon(el, pendingSoon.shift()!);
+      await sleep(700);
+    }
+  } finally {
+    soonRunning = false;
+  }
 }
 
 /** If the page comes back to the foreground while an alarm is due, make sure it is sounding. */

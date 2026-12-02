@@ -6,7 +6,7 @@ import { api, ApiError } from './lib/api';
 import { useI18n, fmt, slotLabel } from './lib/i18n';
 import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration, addDays, formatDay } from './lib/time';
 import { useWakeLock } from './lib/wakelock';
-import { unlockAudio, startAlarm, stopAlarm, chime, onSoundBlocked, resumeAlarmIfNeeded, expiredClip } from './lib/sound';
+import { unlockAudio, startAlarm, stopAlarm, chime, onSoundBlocked, resumeAlarmIfNeeded, expiredClip, soonClip, announceSoon } from './lib/sound';
 import { haptic } from './lib/haptics';
 import { slotView, loadAcks, saveAcks, ls, lsSet, tankOf, type SlotView, type TankView } from './lib/board';
 import { Tile } from './components/Tile';
@@ -358,11 +358,28 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
           chime('ready');
           toast.success(`${slotLabel(t, v.def.slot).group} · ${slotLabel(t, v.def.slot).item} — ${t.readyAt}`);
         }
-        if (prev === 'fresh' && v.phase === 'soon') chime('soon');
       }
       prevPhases.current[v.def.slot] = v.phase;
     }
   }, [views, gated, t]);
+
+  // 5 minutes before an item expires it is announced once by voice (each tank on its own)
+  const prevTanks = useRef<Record<string, string>>({});
+  useEffect(() => {
+    const due: string[] = [];
+    for (const v of views) {
+      const quiet = isNA(store.na, v.def.slot) || openDown(downs, v.def.slot);
+      for (const tk of v.tanks) {
+        const key = `${v.def.slot}#${tk.tank}`;
+        const id = tk.current?.id ?? '';
+        const was = prevTanks.current[key];
+        // only on the change to "5 minutes left" of the same batch, so opening the app late doesn't announce old news
+        if (gated && !quiet && tk.phase === 'soon' && was && was !== `${id}:soon` && was.startsWith(`${id}:`)) due.push(soonClip(v.def.slot, multiTank(v) ? tk.tank : null));
+        prevTanks.current[key] = `${id}:${tk.phase}`;
+      }
+    }
+    if (due.length) announceSoon(due);
+  }, [views, gated, store.na, downs]);
 
   // ---------------------------------------------------------------- actions
   const handleError = (e: unknown) => {

@@ -1,9 +1,9 @@
 /* HM Calibration Log service worker: offline shell + expiry notifications. */
-const CACHE = 'hm-shell-v5';
-// spoken expiry announcements (one file per item / tank), kept for offline use
-const VOICE = ['espresso', 'espresso_hot', 'espresso_cold'].concat(
-  ['hot_drip', 'iced_drip'].flatMap((st) => ['ethiopian', 'brazilian'].flatMap((b) => [`${st}_${b}`, ...[1, 2, 3, 4, 5, 6].map((n) => `${st}_${b}_t${n}`)])),
-).map((n) => `/voice/expired_${n}.mp3`);
+const CACHE = 'hm-shell-v6';
+// spoken announcements (one file per item / tank): expired, and 5 minutes left; kept for offline use
+const VOICE = ['espresso', 'espresso_hot', 'espresso_cold']
+  .concat(['hot_drip', 'iced_drip'].flatMap((st) => ['ethiopian', 'brazilian'].flatMap((b) => [`${st}_${b}`, ...[1, 2, 3, 4, 5, 6].map((n) => `${st}_${b}_t${n}`)])))
+  .flatMap((n) => [`/voice/expired_${n}.mp3`, `/voice/soon_${n}.mp3`]);
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', ...VOICE];
 
 self.addEventListener('install', (e) => {
