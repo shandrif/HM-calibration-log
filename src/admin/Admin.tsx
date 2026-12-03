@@ -203,7 +203,7 @@ export function Admin() {
                     <div className="store-meta">
                       <span>{st?.logs ?? 0} logs</span>
                       <span>{formatGrams(dripTenths(st?.discarded_ml ?? 0))} drip discarded</span>
-                      <span>{s.espresso_mode === 'single' ? '1 espresso' : 'Hot + cold'}</span>
+                      <span>{s.espresso_mode === 'single' ? '1 espresso machine' : '2 espresso machines'}</span>
                     </div>
                     <div className="btn-row">
                       <button className="btn btn-ghost" onClick={() => setViewing(s)}>
@@ -575,10 +575,10 @@ function StoreEditor({ value, onClose, onSaved }: { value: Partial<AdminStore> |
           <span>Espresso machines</span>
           <div className="segmented">
             <button type="button" data-active={f.espresso_mode !== 'single' || undefined} onClick={() => set('espresso_mode', 'pair')}>
-              Hot + cold
+              2 machines
             </button>
             <button type="button" data-active={f.espresso_mode === 'single' || undefined} onClick={() => set('espresso_mode', 'single')}>
-              One for both
+              1 machine
             </button>
           </div>
         </div>

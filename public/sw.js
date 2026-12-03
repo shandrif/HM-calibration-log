@@ -1,5 +1,5 @@
 /* HM Calibration Log service worker: offline shell + expiry notifications. */
-const CACHE = 'hm-shell-v6';
+const CACHE = 'hm-shell-v7';
 // spoken announcements (one file per item / tank): expired, and 5 minutes left; kept for offline use
 const VOICE = ['espresso', 'espresso_hot', 'espresso_cold']
   .concat(['hot_drip', 'iced_drip'].flatMap((st) => ['ethiopian', 'brazilian'].flatMap((b) => [`${st}_${b}`, ...[1, 2, 3, 4, 5, 6].map((n) => `${st}_${b}_t${n}`)])))
