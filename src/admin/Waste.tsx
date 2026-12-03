@@ -1,18 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
+import { DateRange, lastDays, type Range } from './DateRange';
 import { adminApi, type AdminStore, type WasteResponse } from '../lib/api';
-import { addDays } from '../lib/time';
 import { formatGrams, dripTenths, thrownTenths } from '../../shared/config';
 
 type GroupBy = 'store' | 'area_manager' | 'rom' | 'city';
-const RANGES = [
-  { key: 'today', label: 'Today', days: 1 },
-  { key: '7', label: '7 days', days: 7 },
-  { key: '30', label: '30 days', days: 30 },
-  { key: '92', label: '92 days', days: 92 },
-] as const;
-
 /** Drip ml → coffee weight text (1 L = 70 g). */
 const G = (ml: number) => formatGrams(dripTenths(ml));
 
@@ -38,18 +31,17 @@ interface Row {
 }
 
 export function WastePanel({ stores, today, filterNote }: { stores: AdminStore[]; today: string; filterNote?: string }) {
-  const [range, setRange] = useState<(typeof RANGES)[number]['key']>('7');
+  const [range, setRange] = useState<Range>(() => lastDays(today, 7));
   const [groupBy, setGroupBy] = useState<GroupBy>('store');
   const [data, setData] = useState<WasteResponse | null>(null);
 
   useEffect(() => {
-    const days = RANGES.find((r) => r.key === range)!.days;
     setData(null);
     adminApi
-      .waste(addDays(today, -(days - 1)), today)
+      .waste(range.from, range.to)
       .then(setData)
       .catch(() => toast.error('Could not load waste'));
-  }, [range, today]);
+  }, [range]);
 
   const rows = useMemo<Row[]>(() => {
     if (!data) return [];
@@ -214,13 +206,7 @@ export function WastePanel({ stores, today, filterNote }: { stores: AdminStore[]
     <section className="card">
       <div className="admin-row">
         <h2 className="card-title">Waste by bean</h2>
-        <div className="segmented">
-          {RANGES.map((r) => (
-            <button key={r.key} data-active={range === r.key || undefined} onClick={() => setRange(r.key)}>
-              {r.label}
-            </button>
-          ))}
-        </div>
+        <DateRange value={range} today={today} onChange={setRange} />
       </div>
 
       <div className="waste-totals">

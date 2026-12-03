@@ -1,16 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
+import { DateRange, lastDays, type Range } from './DateRange';
 import { adminApi, type AdminStore, type BatchesResponse } from '../lib/api';
-import { addDays } from '../lib/time';
 import { formatDose, formatGrams, beanOf, dripTenths, thrownTenths, type BeanKey } from '../../shared/config';
 import { Sheet } from '../components/Sheet';
 
-const RANGES = [
-  { key: '7', label: '7 days', days: 7 },
-  { key: '30', label: '30 days', days: 30 },
-  { key: '92', label: '92 days', days: 92 },
-] as const;
 const BEAN_LABEL: Record<BeanKey, string> = { espresso: 'Espresso', ethiopian: 'Ethiopian', brazilian: 'Brazilian' };
 const BEAN_ORDER: Record<BeanKey, number> = { espresso: 0, ethiopian: 1, brazilian: 2 };
 
@@ -60,20 +55,19 @@ const G = (ml: number) => formatGrams(dripTenths(ml));
 const avgDose = (sum: number, n: number) => (n ? formatDose(Math.round(sum / n / 5) * 5) : '–');
 
 export function BatchesPanel({ stores, today }: { stores: AdminStore[]; today: string }) {
-  const [range, setRange] = useState<(typeof RANGES)[number]['key']>('30');
+  const [range, setRange] = useState<Range>(() => lastDays(today, 30));
   const [bean, setBean] = useState<BeanKey | 'all'>('all');
   const [q, setQ] = useState('');
   const [data, setData] = useState<BatchesResponse | null>(null);
   const [open, setOpen] = useState<BatchAgg | null>(null);
 
   useEffect(() => {
-    const days = RANGES.find((r) => r.key === range)!.days;
     setData(null);
     adminApi
-      .batches(addDays(today, -(days - 1)), today)
+      .batches(range.from, range.to)
       .then(setData)
       .catch(() => toast.error('Could not load batches'));
-  }, [range, today]);
+  }, [range]);
 
   const storeById = useMemo(() => new Map(stores.map((s) => [s.id, s])), [stores]);
   // production / expiry date per bean + batch number (entered when the bag was opened)
@@ -251,13 +245,7 @@ export function BatchesPanel({ stores, today }: { stores: AdminStore[]; today: s
     <section className="card">
       <div className="admin-row">
         <h2 className="card-title">Results by bean batch</h2>
-        <div className="segmented">
-          {RANGES.map((r) => (
-            <button key={r.key} data-active={range === r.key || undefined} onClick={() => setRange(r.key)}>
-              {r.label}
-            </button>
-          ))}
-        </div>
+        <DateRange value={range} today={today} onChange={setRange} />
       </div>
       <div className="admin-row">
         <div className="segmented">

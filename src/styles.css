@@ -1301,6 +1301,27 @@ button:disabled {
   gap: 10px;
   margin-bottom: 12px;
 }
+.date-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.date-range label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.date-range .input {
+  width: auto;
+  min-height: 40px;
+  padding: 0 10px;
+  font-size: 15px;
+  color: var(--ink);
+}
 .admin-row .card-title {
   flex: 1;
   margin: 0;

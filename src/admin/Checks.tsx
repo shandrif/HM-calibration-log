@@ -1,21 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
+import { DateRange, lastDays, type Range } from './DateRange';
 import { adminApi, type AdminStore, type ChecksResponse } from '../lib/api';
-import { addDays } from '../lib/time';
 import { beanUnused } from '../../shared/config';
 
 type GroupBy = 'store' | 'area_manager' | 'rom' | 'city';
 type Bean = 'ethiopian' | 'brazilian';
 const BEANS: Bean[] = ['ethiopian', 'brazilian'];
 const BEAN_LABEL: Record<Bean, string> = { ethiopian: 'Ethiopian', brazilian: 'Brazilian' };
-const RANGES = [
-  { key: 'today', label: 'Today', days: 1 },
-  { key: '7', label: '7 days', days: 7 },
-  { key: '30', label: '30 days', days: 30 },
-  { key: '92', label: '92 days', days: 92 },
-] as const;
-
 interface Stats {
   expected: number;
   done: number;
@@ -45,18 +38,17 @@ interface Row {
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 
 export function ChecksPanel({ stores, today, filterNote }: { stores: AdminStore[]; today: string; filterNote?: string }) {
-  const [range, setRange] = useState<(typeof RANGES)[number]['key']>('7');
+  const [range, setRange] = useState<Range>(() => lastDays(today, 7));
   const [groupBy, setGroupBy] = useState<GroupBy>('store');
   const [data, setData] = useState<ChecksResponse | null>(null);
 
   useEffect(() => {
-    const days = RANGES.find((r) => r.key === range)!.days;
     setData(null);
     adminApi
-      .checks(addDays(today, -(days - 1)), today)
+      .checks(range.from, range.to)
       .then(setData)
       .catch(() => toast.error('Could not load grind checks'));
-  }, [range, today]);
+  }, [range]);
 
   // expected checks per store and bean (the server counts both beans together)
   const perBean = data ? data.expected / BEANS.length : 0;
@@ -222,13 +214,7 @@ export function ChecksPanel({ stores, today, filterNote }: { stores: AdminStore[
     <section className="card">
       <div className="admin-row">
         <h2 className="card-title">Grind &amp; TDS checks</h2>
-        <div className="segmented">
-          {RANGES.map((r) => (
-            <button key={r.key} data-active={range === r.key || undefined} onClick={() => setRange(r.key)}>
-              {r.label}
-            </button>
-          ))}
-        </div>
+        <DateRange value={range} today={today} onChange={setRange} />
       </div>
 
       <div className="ca-beans">
