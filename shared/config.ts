@@ -141,6 +141,55 @@ export function normalizeBatch(v: unknown): string | null {
   return /^[A-Z0-9][A-Z0-9\-_/.]{0,29}$/.test(s) ? s : null;
 }
 
+/**
+ * Production day encoded in a roastery batch code, e.g. "EGB02K26M0475-4" = 02, K (11th letter = November), 26 -> "2026-11-02".
+ * Null when the code doesn't follow that pattern (older codes such as "BSR09M048-2" carry no month or year).
+ */
+export function batchCodeDay(batch: string): string | null {
+  const m = /^[A-Z]{2,4}(\d{2})([A-L])(\d{2})[A-Z]/.exec(batch);
+  if (!m) return null;
+  const day = Number(m[1]);
+  const month = m[2].charCodeAt(0) - 64;
+  const year = 2000 + Number(m[3]);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (day < 1 || d.getUTCMonth() !== month - 1) return null;
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+const TO_DIGIT: Record<string, string> = { O: '0', D: '0', Q: '0', I: '1', L: '1', Z: '2', S: '5', G: '6', B: '8' };
+const TO_LETTER: Record<string, string> = { '0': 'O', '1': 'I', '2': 'Z', '5': 'S', '6': 'G', '8': 'B' };
+const editDistance1 = (a: string, b: string) => a.length === b.length && [...a].filter((ch, i) => ch !== b[i]).length === 1;
+
+/**
+ * Clean a batch code read from a label photo, using the roastery code layout:
+ * 3 letters (bean), 2-digit day, month letter A-L, 2-digit year, shift M/E, 3-4 digits, dash, number (e.g. EGB02K26M0475-4);
+ * older codes: 3 letters, 2-digit day, shift, 3 digits, dash, number (BSR09M048-2).
+ * Characters the reader mixes up (0/O, 6/G, 8/B, ...) are set by their position, and a bean prefix one letter away from a
+ * prefix the stores already use for that bean is snapped to it (E6B -> EGB). Anything not in that layout is returned as read.
+ */
+export function cleanScannedBatch(read: string, knownPrefixes: string[] = []): string {
+  const s = read.toUpperCase().replace(/\s+/g, '').replace(/[_–—]/g, '-');
+  const m = /^([A-Z0-9]{3})([A-Z0-9]{2,12})-([A-Z0-9]{1,3})$/.exec(s);
+  if (!m) return s.replace(/O/g, '0');
+  let prefix = [...m[1]].map((ch) => TO_LETTER[ch] ?? ch).join('');
+  if (!knownPrefixes.includes(prefix)) prefix = knownPrefixes.find((k) => editDistance1(k, prefix)) ?? prefix;
+  const mid = [...m[2]];
+  const digit = (i: number) => (mid[i] = TO_DIGIT[mid[i]] ?? mid[i]);
+  const letter = (i: number) => (mid[i] = TO_LETTER[mid[i]] ?? mid[i]);
+  // positions inside the middle part: DD L YY S NNNN (new) or DD S NNN (old)
+  if (mid.length >= 8) {
+    [0, 1, 3, 4].forEach(digit);
+    [2, 5].forEach(letter);
+    for (let i = 6; i < mid.length; i++) digit(i);
+  } else if (mid.length >= 5) {
+    [0, 1].forEach(digit);
+    letter(2);
+    for (let i = 3; i < mid.length; i++) digit(i);
+  } else mid.forEach((_, i) => digit(i));
+  const tail = [...m[3]].map((ch) => TO_DIGIT[ch] ?? ch).join('');
+  return `${prefix}${mid.join('')}-${tail}`;
+}
+
 export interface StoreInfo {
   id: number;
   code: string;

@@ -1,3 +1,4 @@
+import { LABEL_MODEL, labelRequest, readBagLabel } from './label';
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import {
@@ -44,6 +45,8 @@ import { fetchUsage, planLimits, WARN_AT, type UsageSnapshot } from './lib/usage
 
 export interface Env {
   DB: D1Database;
+  /** Workers AI: reads the batch number and dates from a photo of a bean bag label. */
+  AI?: Ai;
   TZ_OFFSET_MIN: string;
   RETENTION_DAYS: string;
   VAPID_PUBLIC_KEY: string;
@@ -471,6 +474,40 @@ app.post('/api/batches/:id/empty', requireStore, async (c) => {
     .bind(day, store.id, id)
     .first<{ e: number }>();
   return done ? c.json({ ok: true, e: done.e, already: true }) : err(c, 409, 'cannot_empty');
+});
+
+/** Read batch number, production and expiry date from a photo of the bag label. Staff check the result before saving. */
+app.post('/api/beans/scan', requireStore, async (c) => {
+  if (!c.env.AI) return err(c, 503, 'scan_unavailable');
+  const store = c.get('store');
+  const b = await readBody<{ image?: string; bean?: string }>(c);
+  const m = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.exec(String(b.image ?? ''));
+  // the app shrinks photos to 1280 px first; anything far bigger is not from the app
+  if (!m || b.image!.length > 1_500_000) return err(c, 400, 'bad_image');
+  // bean prefixes the stores already use for this bean (EGB, ESB, BRM, ...), to fix a misread letter in the prefix
+  const bean = BEAN_KEYS.includes(b.bean as BeanKey) ? (b.bean as BeanKey) : null;
+  const known = bean
+    ? (
+        await c.env.DB.prepare('SELECT substr(batch, 1, 3) AS p FROM bean_changes WHERE bean = ?1 GROUP BY p HAVING count(*) >= 5')
+          .bind(bean)
+          .all<{ p: string }>()
+      ).results.map((r) => r.p)
+    : [];
+  const ai = c.env.AI;
+  const res = await readBagLabel(async () => {
+    try {
+      const r = (await ai.run(LABEL_MODEL as keyof AiModels, labelRequest(b.image!) as never)) as { response?: unknown };
+      return typeof r?.response === 'string' ? r.response : JSON.stringify(r?.response ?? '');
+    } catch (e) {
+      console.error('scan read failed', String(e));
+      return null;
+    }
+  }, known);
+  if (!res) return err(c, 502, 'scan_failed');
+  const { batch, prod, exp } = res;
+  console.log('scan', store.code, bean, JSON.stringify(res.reads), '->', batch, prod, exp);
+  if (!batch && !prod && !exp) return err(c, 422, 'scan_unreadable');
+  return c.json({ batch, prod, exp });
 });
 
 /** Change the current batch (lot) number of one bean for this store. */

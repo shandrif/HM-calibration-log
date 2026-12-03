@@ -25,3 +25,4 @@ export const IconCalendar = () => (<svg {...P}><rect x="3" y="5" width="18" heig
 export const IconPower = () => (<svg {...P}><path d="M12 3v8" /><path d="M6.3 6.6a8 8 0 1 0 11.4 0" /></svg>);
 export const IconSieve = () => (<svg {...P}><path d="M4 5h16l-8 15z" /><path d="M7 9h10M9.5 13h5" /></svg>);
 export const IconCheck = () => (<svg {...P}><path d="m5 12 5 5 9-10" /></svg>);
+export const IconCamera = () => (<svg {...P}><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13.5" r="3.5" /></svg>);

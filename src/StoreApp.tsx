@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, dripTenths, tanksFor, tankList } from '../shared/config';
+import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, batchCodeDay, dripTenths, tanksFor, tankList } from '../shared/config';
 import { api, ApiError } from './lib/api';
 import { useI18n, fmt, slotLabel } from './lib/i18n';
 import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration, addDays, formatDay } from './lib/time';
@@ -15,7 +15,7 @@ import { Sheet } from './components/Sheet';
 import { DatePanel } from './components/DatePanel';
 import { DoseStepper } from './components/DoseStepper';
 import { Logo } from './components/Logo';
-import { IconBoard, IconLog, IconMore, IconBell, IconPlus, IconUser, IconMinus, IconChevron, IconVolume } from './components/Icons';
+import { IconBoard, IconLog, IconMore, IconBell, IconPlus, IconUser, IconMinus, IconChevron, IconVolume, IconCamera } from './components/Icons';
 import { LoginView } from './components/LoginView';
 import { LogView } from './components/LogView';
 import { GrindCard, GrindSheet, type CheckInput } from './components/GrindCheck';
@@ -1291,8 +1291,11 @@ function BeanSheet({
   const [exp, setExp] = useState('');
   const [saving, setSaving] = useState(false);
   const [dateOpen, setDateOpen] = useState<null | 'prod' | 'exp'>(null);
+  const [scan, setScan] = useState<null | 'reading' | 'done' | 'partial'>(null);
+  const photoRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!state) return;
+    setScan(null);
     // a bag without dates yet: keep its batch number and just ask for the dates
     const keep = current?.cur && !current.exp && !state.expired;
     setValue(keep ? current!.cur : '');
@@ -1306,7 +1309,26 @@ function BeanSheet({
   const valid = normalizeBatch(value);
   const today = dayKey(nowMs());
   const dateError = !prod || !exp ? '' : prod > today ? t.prodFuture : exp < prod ? t.expBeforeProd : exp < today ? t.alreadyExpired : '';
-  const ok = !!valid && !!prod && !!exp && !dateError;
+  const ok = !!valid && !!prod && !!exp && !dateError && scan !== 'reading';
+  // the production day is printed inside most batch codes: flag a date that doesn't match (doesn't block saving)
+  const codeDay = valid ? batchCodeDay(valid) : null;
+  const prodWarn = codeDay && prod && prod !== codeDay ? fmt(t.prodCodeMismatch, { date: bagDay(codeDay, lang) }) : '';
+  const onPhoto = async (file: File | undefined) => {
+    if (!file) return;
+    setScan('reading');
+    setDateOpen(null);
+    try {
+      const r = await api.scanBag(await shrinkPhoto(file), state.bean);
+      if (r.batch) setValue(r.batch);
+      if (r.prod) setProd(r.prod);
+      if (r.exp) setExp(r.exp);
+      setScan(r.batch && r.prod && r.exp ? 'done' : 'partial');
+      haptic(15);
+    } catch (e) {
+      setScan(null);
+      toast.error(e instanceof ApiError && e.code === 'offline' ? t.scanOffline : t.scanFailed);
+    }
+  };
   const submit = async () => {
     if (!ok) return;
     setSaving(true);
@@ -1341,6 +1363,22 @@ function BeanSheet({
             </span>
           </div>
         )}
+        <input
+          ref={photoRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          onChange={(e) => {
+            void onPhoto(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+        />
+        <button type="button" className="btn btn-scan btn-lg" disabled={scan === 'reading'} onClick={() => photoRef.current?.click()}>
+          {scan === 'reading' ? <span className="spinner" aria-hidden /> : <IconCamera />}
+          {scan === 'reading' ? t.scanning : t.scanBag}
+        </button>
+        {(scan === 'done' || scan === 'partial') && <p className="scan-note" data-partial={scan === 'partial' || undefined}>{scan === 'done' ? t.scanDone : t.scanPartial}</p>}
         <label className="field">
           <span>{current?.cur && !(current && !current.exp && value === current.cur) ? t.newBagBatch : t.batchNumber}</span>
           <input
@@ -1424,6 +1462,7 @@ function BeanSheet({
           )}
         </div>
         {dateError && <p className="bag-date-error">{dateError}</p>}
+        {!dateError && prodWarn && <p className="bag-date-error" data-warn>{prodWarn}</p>}
         <button className="btn btn-primary btn-lg" disabled={!ok || saving}>
           {t.saveBatch}
         </button>
@@ -1440,6 +1479,31 @@ function BeanSheet({
       </form>
     </Sheet>
   );
+}
+
+/** Camera photo -> JPEG data URL at most 1280 px on its longest side (keeps the upload small and the label readable). */
+async function shrinkPhoto(file: File): Promise<string> {
+  const MAX = 1280;
+  let src: CanvasImageSource & { width: number; height: number };
+  try {
+    src = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      src = img;
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    }
+  }
+  const k = Math.min(1, MAX / Math.max(src.width, src.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(src.width * k);
+  canvas.height = Math.round(src.height * k);
+  canvas.getContext('2d')!.drawImage(src, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.85);
 }
 
 // ---------------------------------------------------------------- thrown shots counter

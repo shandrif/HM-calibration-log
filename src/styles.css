@@ -6644,3 +6644,36 @@ summary:focus-visible {
 .voice-btn[data-kind='exp'] { color: var(--red); }
 .voice-btn[aria-pressed='true'] { outline: 2px solid currentColor; outline-offset: -2px; }
 .voice-test .setting > span { text-align: start; flex: 1; min-width: 0; }
+
+/* scan bag label: big camera button at the top of the batch sheet */
+.btn-scan {
+  width: 100%;
+  background: var(--soon-bg);
+  color: var(--ink);
+  border: 1px dashed var(--tan-deep);
+}
+.btn-scan .spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: scan-spin 0.8s linear infinite;
+}
+@keyframes scan-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.scan-note {
+  margin: -4px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tan-deep);
+}
+.scan-note[data-partial] {
+  color: var(--red);
+}
+.bag-date-error[data-warn] {
+  color: var(--tan-deep);
+}
