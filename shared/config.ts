@@ -223,7 +223,8 @@ export function parseLabelText(
     .map((l) => l.trim())
     .filter(Boolean);
   const dateIn = (l: string) => {
-    const m = /(\d{1,2})\s*[/.\-,|]\s*(\d{1,2})\s*[/.\-,|]\s*(\d{4})/.exec(l.replace(/[OD]/g, '0'));
+    // "21/1 1/2027": the reader sometimes splits a number with a space
+    const m = /(\d{1,2})\s*[/.\-,|]\s*(\d{1,2})\s*[/.\-,|]\s*(\d{4})/.exec(l.replace(/[OD]/g, '0').replace(/(\d) (?=\d)/g, '$1'));
     return m ? labelDay(`${m[1]}/${m[2]}/${m[3]}`) : '';
   };
   let prod = '';
