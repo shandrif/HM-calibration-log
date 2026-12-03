@@ -1,4 +1,4 @@
-import type { Batch, Check, Down, ShiftKey, StateResponse, StoreInfo, Tanks } from '../../shared/config';
+import type { BeanKey, Batch, Check, Down, ShiftKey, StateResponse, StoreInfo, Tanks } from '../../shared/config';
 
 export class ApiError extends Error {
   constructor(
@@ -63,7 +63,7 @@ export const api = {
   discard: (id: string, day: string, ml: number) => req('POST', `/api/batches/${id}/discard`, { day, ml }),
   staff: (names: string[]) => req<{ staff: string[] }>('PUT', '/api/staff', { names }),
   /** Read batch number and dates from a photo of a bag label (data URL); staff check the result. */
-  scanBag: (image: string, bean: string) => req<{ batch: string; prod: string; exp: string }>('POST', '/api/beans/scan', { image, bean }),
+  scanBag: (image: string, bean: string) => req<{ batch: string; prod: string; exp: string; looksLike?: BeanKey }>('POST', '/api/beans/scan', { image, bean }),
   setBean: (bean: string, batch: string, by: string, prod: string, exp: string) => req<{ beans: StoreInfo['beans'] }>('PUT', '/api/beans', { bean, batch, by, prod, exp }),
   setTanks: (tanks: Record<string, Tanks>, pin: string, force = false) => req<{ tanks: Record<string, Tanks> }>('PUT', '/api/tanks', { tanks, pin, force }),
   emptyTank: (id: string, day: string) => req<{ ok: true; e: number; already?: boolean }>('POST', `/api/batches/${id}/empty`, { day }),

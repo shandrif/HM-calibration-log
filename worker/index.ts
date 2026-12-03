@@ -485,15 +485,15 @@ app.post('/api/beans/scan', requireStore, async (c) => {
   const m = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.exec(String(b.image ?? ''));
   // the app shrinks photos to 1280 px first; anything far bigger is not from the app
   if (!m || b.image!.length > 1_500_000) return err(c, 400, 'bad_image');
-  // bean prefixes the stores already use for this bean (EGB, ESB, BRM, ...), to fix a misread letter in the prefix
+  // code prefixes in use and the bean each belongs to (EGB espresso, ESB ethiopian, BRM brazilian, ...): fixes a misread
+  // letter in the prefix and spots a bag of another bean
   const bean = BEAN_KEYS.includes(b.bean as BeanKey) ? (b.bean as BeanKey) : null;
-  const known = bean
-    ? (
-        await c.env.DB.prepare('SELECT substr(batch, 1, 3) AS p FROM bean_changes WHERE bean = ?1 GROUP BY p HAVING count(*) >= 5')
-          .bind(bean)
-          .all<{ p: string }>()
-      ).results.map((r) => r.p)
-    : [];
+  const owner = new Map<string, { bean: string; n: number }>();
+  const { results: used } = await c.env.DB.prepare(
+    'SELECT bean, substr(batch, 1, 3) AS p, count(*) AS n FROM bean_changes GROUP BY bean, p HAVING count(*) >= 5',
+  ).all<{ bean: string; p: string; n: number }>();
+  for (const r of used) if (r.n > (owner.get(r.p)?.n ?? 0)) owner.set(r.p, { bean: r.bean, n: r.n });
+  const beanPrefixes = used.filter((r) => r.bean === bean && owner.get(r.p)?.bean === bean).map((r) => r.p);
   const ai = c.env.AI;
   const res = await readBagLabel(async () => {
     try {
@@ -503,12 +503,14 @@ app.post('/api/beans/scan', requireStore, async (c) => {
       console.error('scan read failed', String(e));
       return null;
     }
-  }, known);
+  }, beanPrefixes, [...owner.keys()]);
   if (!res) return err(c, 502, 'scan_failed');
   const { batch, prod, exp } = res;
   console.log('scan', store.code, bean, JSON.stringify(res.reads), '->', batch, prod, exp);
   if (!batch && !prod && !exp) return err(c, 422, 'scan_unreadable');
-  return c.json({ batch, prod, exp });
+  // the code belongs to another bean: the wrong bag was probably scanned
+  const other = owner.get(batch.slice(0, 3))?.bean;
+  return c.json({ batch, prod, exp, ...(other && bean && other !== bean ? { looksLike: other } : {}) });
 });
 
 /** Change the current batch (lot) number of one bean for this store. */

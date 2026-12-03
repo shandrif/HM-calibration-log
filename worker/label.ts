@@ -32,11 +32,11 @@ export interface LabelRead {
 }
 
 /** Model answer text -> cleaned fields; null when it holds no JSON. */
-export function parseLabel(text: string, knownPrefixes: string[]): LabelRead | null {
+export function parseLabel(text: string, beanPrefixes: string[], allPrefixes: string[]): LabelRead | null {
   try {
     const raw = JSON.parse(/\{[\s\S]*\}/.exec(text)?.[0] ?? 'null') as Record<string, unknown> | null;
     if (!raw || typeof raw !== 'object') return null;
-    return { batch: normalizeBatch(cleanScannedBatch(String(raw.batch ?? ''), knownPrefixes)) ?? '', prod: labelDay(raw.prd), exp: labelDay(raw.exp) };
+    return { batch: normalizeBatch(cleanScannedBatch(String(raw.batch ?? ''), beanPrefixes, allPrefixes)) ?? '', prod: labelDay(raw.prd), exp: labelDay(raw.exp) };
   } catch {
     return null;
   }
@@ -59,10 +59,10 @@ function majority(vals: string[], prefer?: string | null): string {
  * third time and take the majority per field (the day inside the code counts as one more vote for PRD).
  * On the roastery label, three readings gave the right answer every time; one reading did 50-90% of the time.
  */
-export async function readBagLabel(ask: () => Promise<string | null>, knownPrefixes: string[]): Promise<(LabelRead & { reads: LabelRead[] }) | null> {
+export async function readBagLabel(ask: () => Promise<string | null>, beanPrefixes: string[], allPrefixes: string[]): Promise<(LabelRead & { reads: LabelRead[] }) | null> {
   const one = async () => {
     const text = await ask();
-    return text === null ? null : parseLabel(text, knownPrefixes);
+    return text === null ? null : parseLabel(text, beanPrefixes, allPrefixes);
   };
   const reads = (await Promise.all([one(), one()])).filter((r): r is LabelRead => r !== null);
   const settled =

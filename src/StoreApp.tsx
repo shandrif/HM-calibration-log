@@ -1296,10 +1296,13 @@ function BeanSheet({
   const [saving, setSaving] = useState(false);
   const [dateOpen, setDateOpen] = useState<null | 'prod' | 'exp'>(null);
   const [scan, setScan] = useState<null | 'reading' | 'done' | 'partial'>(null);
+  const [otherBean, setOtherBean] = useState<BeanKey | null>(null);
+  const [otherBeanBatch, setOtherBeanBatch] = useState('');
   const photoRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!state) return;
     setScan(null);
+    setOtherBean(null);
     // a bag without dates yet: keep its batch number and just ask for the dates
     const keep = current?.cur && !current.exp && !state.expired;
     setValue(keep ? current!.cur : '');
@@ -1327,6 +1330,8 @@ function BeanSheet({
       if (r.prod) setProd(r.prod);
       if (r.exp) setExp(r.exp);
       setScan(r.batch && r.prod && r.exp ? 'done' : 'partial');
+      setOtherBean(r.looksLike ?? null);
+      setOtherBeanBatch(r.batch);
       haptic(15);
     } catch (e) {
       setScan(null);
@@ -1385,6 +1390,11 @@ function BeanSheet({
           </button>
         )}
         {(scan === 'done' || scan === 'partial') && <p className="scan-note" data-partial={scan === 'partial' || undefined}>{scan === 'done' ? t.scanDone : t.scanPartial}</p>}
+        {otherBean && value === otherBeanBatch && (
+          <p className="scan-note" data-partial>
+            {fmt(t.scanOtherBean, { bean: t[otherBean === 'espresso' ? 'espresso' : otherBean] })}
+          </p>
+        )}
         <label className="field">
           <span>{current?.cur && !(current && !current.exp && value === current.cur) ? t.newBagBatch : t.batchNumber}</span>
           <input

@@ -169,14 +169,17 @@ const editDistance1 = (a: string, b: string) => a.length === b.length && [...a].
  * 3 letters (bean), 2-digit day, month letter A-L, 2-digit year, shift M/E, 3-4 digits, dash, number (e.g. EGB02K26M0475-4);
  * older codes: 3 letters, 2-digit day, shift, 3 digits, dash, number (BSR09M048-2).
  * Characters the reader mixes up (0/O, 6/G, 8/B, ...) are set by their position, and a bean prefix one letter away from a
- * prefix the stores already use for that bean is snapped to it (E6B -> EGB). Anything not in that layout is returned as read.
+ * prefix the stores already use is snapped to it (E6B -> EGB); a prefix that is already in use is never changed.
+ * Anything not in that layout is returned as read.
  */
-export function cleanScannedBatch(read: string, knownPrefixes: string[] = []): string {
+export function cleanScannedBatch(read: string, beanPrefixes: string[] = [], allPrefixes: string[] = beanPrefixes): string {
   const s = read.toUpperCase().replace(/\s+/g, '').replace(/[_–—]/g, '-');
   const m = /^([A-Z0-9]{3})([A-Z0-9]{2,12})-([A-Z0-9]{1,3})$/.exec(s);
   if (!m) return s.replace(/O/g, '0');
   let prefix = [...m[1]].map((ch) => TO_LETTER[ch] ?? ch).join('');
-  if (!knownPrefixes.includes(prefix)) prefix = knownPrefixes.find((k) => editDistance1(k, prefix)) ?? prefix;
+  // a prefix some bean already uses is kept as read (EGB scanned as Ethiopian must stay EGB: the wrong bag was scanned);
+  // otherwise snap to a prefix one letter away, this bean's first
+  if (!allPrefixes.includes(prefix)) prefix = beanPrefixes.find((k) => editDistance1(k, prefix)) ?? allPrefixes.find((k) => editDistance1(k, prefix)) ?? prefix;
   const mid = [...m[2]];
   const digit = (i: number) => (mid[i] = TO_DIGIT[mid[i]] ?? mid[i]);
   const letter = (i: number) => (mid[i] = TO_LETTER[mid[i]] ?? mid[i]);
