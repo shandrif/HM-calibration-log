@@ -457,7 +457,9 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
       saveAcks(next);
       haptic(15);
       // then: how much coffee was thrown from that tank (not asked again if it had already been reset)
-      if (!r.already) setDiscardSheet({ id: batch.id, day, label: tankName(view, tank) });
+      // (espresso waste is recorded as thrown shots instead)
+      if (!r.already && view.def.kind === 'drip') setDiscardSheet({ id: batch.id, day, label: tankName(view, tank) });
+      else toast.success(`↺ ${tankName(view, tank)} · 00:00`);
     } catch (e) {
       handleError(e);
     }
@@ -748,7 +750,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
                             multiTank={multiTank(v)}
                             off={openDown(downs, v.def.slot)}
                             na={isNA(store.na, v.def.slot)}
-                            onResetTank={v.def.kind === 'drip' ? (tk) => tk.current && (tk.current.id.startsWith('TEST-') ? setTestBatches((all) => all.filter((x) => x.id !== tk.current!.id)) : setEmptySheet({ view: v, tank: tk.tank, batch: tk.current })) : undefined}
+                            onResetTank={v.def.kind === 'drip' || v.def.kind === 'espresso' ? (tk) => tk.current && (tk.current.id.startsWith('TEST-') ? setTestBatches((all) => all.filter((x) => x.id !== tk.current!.id)) : setEmptySheet({ view: v, tank: tk.tank, batch: tk.current })) : undefined}
                             onNA={() => (isNA(store.na, v.def.slot) ? void setNA(v.def.slot, false) : setNaSheet({ view: v }))}
                             onShot={v.def.kind === 'espresso' ? () => v.current && setShotSheet({ view: v, batch: v.current, d1: 0, d2: 0 }) : undefined}
                             onPower={() => onPower(v)}
@@ -1050,13 +1052,13 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
       <Sheet open={!!emptySheet} onOpenChange={(o) => !o && setEmptySheet(null)} title={emptySheet ? fmt(t.resetTankTitle, { tank: tankName(emptySheet.view, emptySheet.tank) }) : ''}>
         {emptySheet && (
           <div className="sheet-body">
-            <p className="sheet-text">{t.resetTankText}</p>
+            <p className="sheet-text">{emptySheet.view.def.kind === 'espresso' ? t.resetEspressoText : t.resetTankText}</p>
             <div className="sheet-actions">
               <button className="btn btn-ghost btn-lg" onClick={() => setEmptySheet(null)}>
                 {t.cancel}
               </button>
               <button className="btn btn-danger btn-lg" onClick={() => void emptyTank()}>
-                ↺ {t.resetTank}
+                ↺ {emptySheet.view.def.kind === 'espresso' ? t.resetEspresso : t.resetTank}
               </button>
             </div>
           </div>

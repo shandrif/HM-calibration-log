@@ -199,9 +199,9 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, on
               </span>
             )}
             <span className="tile-by">{current.n}</span>
-            {onResetTank && !multiTank && def.kind === 'drip' && view.tanks[0] && (
-              <button className="tank-reset tank-reset-single" onClick={() => onResetTank(view.tanks[0])} aria-label={t.resetTank}>
-                ↺ {t.resetTank}
+            {onResetTank && !multiTank && view.tanks[0] && (
+              <button className="tank-reset tank-reset-single" onClick={() => onResetTank(view.tanks[0])} aria-label={isEspresso ? t.resetEspresso : t.resetTank}>
+                ↺ {isEspresso ? t.resetEspresso : t.resetTank}
               </button>
             )}
           </>
