@@ -1749,10 +1749,10 @@ button:disabled {
   width: 10px;
   height: 10px;
   border-radius: 3px;
-  background: var(--bean-ethiopian);
+  background: var(--tan-deep);
 }
 .dot-bra {
-  background: var(--bean-brazilian);
+  background: var(--teal-deep);
 }
 .waste-legend {
   display: flex;
@@ -4455,10 +4455,10 @@ button.batch-tr:hover {
   border-radius: 50%;
 }
 .grind-dot.bean-ethiopian {
-  background: var(--bean-ethiopian);
+  background: var(--tan-deep);
 }
 .grind-dot.bean-brazilian {
-  background: var(--bean-brazilian);
+  background: var(--teal-deep);
 }
 .grind-bean-name {
   grid-area: name;
@@ -6718,175 +6718,4 @@ summary:focus-visible {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 10px;
-}
-
-
-/* ---------------------------------------------------------------- bean colours
-   One colour per bean, everywhere it appears: espresso = cocoa / caramel, Ethiopian = berry plum,
-   Brazilian = deep blue. Kept clear of red (check now), teal (brewing) and amber (check in 5 min). */
-:root {
-  --bean-espresso: #8a5532;
-  --bean-espresso-2: #d0934f;
-  --bean-ethiopian: #93367f;
-  --bean-ethiopian-2: #dc7fbd;
-  --bean-brazilian: #2a63a8;
-  --bean-brazilian-2: #74ace8;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --bean-espresso: #d39a62;
-    --bean-espresso-2: #f0c38e;
-    --bean-ethiopian: #d77ab9;
-    --bean-ethiopian-2: #f2b4dc;
-    --bean-brazilian: #6ea6e6;
-    --bean-brazilian-2: #a9cdf5;
-  }
-}
-[data-bean='espresso'] {
-  --bean: var(--bean-espresso);
-  --bean-2: var(--bean-espresso-2);
-}
-[data-bean='ethiopian'] {
-  --bean: var(--bean-ethiopian);
-  --bean-2: var(--bean-ethiopian-2);
-}
-[data-bean='brazilian'] {
-  --bean: var(--bean-brazilian);
-  --bean-2: var(--bean-brazilian-2);
-}
-
-/* tile: a colour bar along the top edge that draws in from the side, with light slowly flowing through it */
-.tile-accent {
-  position: absolute;
-  top: 0;
-  inset-inline: 22px;
-  height: 4px;
-  border-radius: 0 0 4px 4px;
-  background: linear-gradient(90deg, var(--bean) 0%, var(--bean-2) 25%, var(--bean) 50%, var(--bean-2) 75%, var(--bean) 100%);
-  background-size: 200% 100%;
-  transform-origin: center;
-  animation:
-    accent-in 700ms var(--ease-out) both,
-    accent-flow 7s linear infinite;
-  pointer-events: none;
-  z-index: 1;
-}
-.tile[data-phase='expired'] .tile-accent {
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
-}
-.tile[data-phase='none'] .tile-accent,
-.tile[data-phase='off'] .tile-accent {
-  opacity: 0.45;
-  animation: accent-in 700ms var(--ease-out) both;
-}
-@keyframes accent-in {
-  from {
-    transform: scaleX(0);
-    opacity: 0;
-  }
-}
-@keyframes accent-flow {
-  to {
-    background-position: -200% 0;
-  }
-}
-
-/* the dot before the name breathes while the item is running */
-.tile-name .bean-dot,
-.bean-name .bean-dot {
-  position: relative;
-  display: inline-block;
-  flex-shrink: 0;
-  width: 9px;
-  height: 9px;
-  margin-inline-end: 7px;
-  border-radius: 50%;
-  vertical-align: 1px;
-  background: radial-gradient(circle at 35% 35%, var(--bean-2), var(--bean) 70%);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bean) 18%, transparent);
-}
-.tile[data-phase='expired'] .tile-name .bean-dot {
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
-}
-.tile:is([data-phase='brewing'], [data-phase='fresh'], [data-phase='soon']) .tile-name .bean-dot::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: var(--bean);
-  animation: bean-breathe 2.6s var(--ease-out) infinite;
-}
-@keyframes bean-breathe {
-  0% {
-    transform: scale(1);
-    opacity: 0.55;
-  }
-  70%,
-  100% {
-    transform: scale(2.6);
-    opacity: 0;
-  }
-}
-
-/* bean bag cards: tinted icon that lifts in, and the same flowing colour bar */
-.bag[data-bean]::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  inset-inline: 16px;
-  height: 3px;
-  border-radius: 0 0 3px 3px;
-  background: linear-gradient(90deg, var(--bean) 0%, var(--bean-2) 25%, var(--bean) 50%, var(--bean-2) 75%, var(--bean) 100%);
-  background-size: 200% 100%;
-  animation:
-    accent-in 700ms var(--ease-out) both,
-    accent-flow 7s linear infinite;
-  pointer-events: none;
-}
-.bag[data-bean]:not([data-missing]) .bag-icon {
-  background: linear-gradient(150deg, color-mix(in srgb, var(--bean-2) 34%, transparent), color-mix(in srgb, var(--bean) 22%, transparent));
-  color: var(--bean);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bean) 22%, transparent);
-  animation: bean-pop 600ms var(--ease-out) both;
-}
-.bag[data-bean][data-missing] .bag-icon {
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--bean) 55%, transparent);
-  color: color-mix(in srgb, var(--bean) 70%, transparent);
-}
-@keyframes bean-pop {
-  from {
-    transform: translateY(6px) scale(0.8) rotate(-12deg);
-    opacity: 0;
-  }
-}
-@media (hover: hover) and (pointer: fine) {
-  .bag[data-bean]:hover .bag-icon svg {
-    animation: bean-wiggle 500ms var(--ease-out);
-  }
-}
-@keyframes bean-wiggle {
-  30% {
-    transform: rotate(-14deg) scale(1.08);
-  }
-  65% {
-    transform: rotate(8deg);
-  }
-}
-
-/* log: each bean's daily total tinted in its colour */
-.bean[data-bean] {
-  background: linear-gradient(150deg, color-mix(in srgb, var(--bean-2) 20%, transparent), color-mix(in srgb, var(--bean) 10%, transparent));
-  box-shadow: inset 3px 0 0 var(--bean);
-}
-[dir='rtl'] .bean[data-bean] {
-  box-shadow: inset -3px 0 0 var(--bean);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tile-accent,
-  .bag[data-bean]::after,
-  .bag[data-bean] .bag-icon,
-  .tile-name .bean-dot::after {
-    animation: none !important;
-  }
 }
