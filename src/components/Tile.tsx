@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { formatDose, formatGrams, UNDO_MS, type Down, recentShots, serviceTenths, SERVICE_PROMPT } from '../../shared/config';
+import { beanOf, formatDose, formatGrams, UNDO_MS, type Down, recentShots, serviceTenths, SERVICE_PROMPT } from '../../shared/config';
 import type { SlotView, TankView } from '../lib/board';
 import { useI18n, slotLabel, fmt } from '../lib/i18n';
 import { clock, countdown } from '../lib/time';
@@ -83,9 +83,12 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, on
 
   if (off) {
     return (
-      <article className="tile" data-phase="off" aria-live="off">
+      <article className="tile" data-phase="off" data-bean={beanOf(def.slot)} aria-live="off">
         <header className="tile-head">
-          <h3 className="tile-name">{item}</h3>
+          <h3 className="tile-name">
+            <span className="bean-dot" aria-hidden />
+            {item}
+          </h3>
           <span className="tile-off-chip">
             <IconPower /> {t.offAt}
           </span>
@@ -117,11 +120,16 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, on
   }
 
   return (
-    <article className="tile" data-phase={phase} data-alarm={alarming || undefined} data-prompt={prompt || undefined} aria-live="off">
+    <article className="tile" data-phase={phase} data-bean={beanOf(def.slot)} data-alarm={alarming || undefined} data-prompt={prompt || undefined} aria-live="off">
+      {/* the bean's colour along the top edge: espresso cocoa, Ethiopian berry, Brazilian blue */}
+      <span className="tile-accent" aria-hidden />
       {/* re-mounts on every state change so the light sweeps across the glass once */}
       {phase !== 'none' && <span className="tile-shine" key={phase + (current?.id ?? '')} aria-hidden />}
       <header className="tile-head">
-        <h3 className="tile-name">{item}</h3>
+        <h3 className="tile-name">
+          <span className="bean-dot" aria-hidden />
+          {item}
+        </h3>
         {onNA && (
           <button className="tile-chip-btn tile-na-btn" onClick={onNA} title={t.naTitle.replace('{item}', item)}>
             {t.na}
