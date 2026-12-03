@@ -211,7 +211,12 @@ export function labelDay(v: unknown): string {
  * Batch number and dates from the text an on-device reader got from the label box, e.g.
  * "| EGBOZKZ6M0475-4\nPRD: 02/11/2026\nEXP: 01/11/2027". Fields that can't be found are ''.
  */
-export function parseLabelText(text: string, beanPrefixes: string[] = [], allPrefixes: string[] = beanPrefixes): { batch: string; prod: string; exp: string } {
+export function parseLabelText(
+  text: string,
+  beanPrefixes: string[] = [],
+  allPrefixes: string[] = beanPrefixes,
+  families: string[] = [],
+): { batch: string; prod: string; exp: string } {
   const lines = text
     .toUpperCase()
     .split(/\n+/)
@@ -253,6 +258,18 @@ export function parseLabelText(text: string, beanPrefixes: string[] = [], allPre
         starts.find((i) => /^[A-Z]{3}\d{2}[A-L]\d{2}[ME]\d{3,4}-0$/.test(clean(i)));
       if (at) code = code.slice(at);
       batch = normalizeBatch(cleanScannedBatch(`${code}-${m[2]}`, beanPrefixes, allPrefixes)) ?? '';
+      // one character too many ("EGB28J26MI0475-4", "EGBZ8JZ26M0475-4"): drop the one character that leaves a code
+      // the stores have entered before whose day matches the printed PRD
+      if (!/^[A-Z]{3}\d{2}[A-L]\d{2}[ME]\d{3,4}-\d{1,3}$/.test(batch) && prod && families.length) {
+        const fixes = new Set<string>();
+        for (let i = 3; i < code.length; i++) {
+          const b = normalizeBatch(cleanScannedBatch(`${code.slice(0, i)}${code.slice(i + 1)}-${m[2]}`, beanPrefixes, allPrefixes));
+          const f = b && batchFamily(b);
+          if (b && f && families.includes(f) && batchCodeDay(b) === prod) fixes.add(b);
+        }
+        // only when exactly one code fits
+        if (fixes.size === 1) batch = [...fixes][0];
+      }
       break;
     }
     if (batch) break;
@@ -273,11 +290,17 @@ export function batchFamily(batch: string): string | null {
  * Whether a label read on the tablet can be trusted without a second opinion: every field present, expiry after
  * production, the exact roastery layout with a bean prefix and product number the stores have entered before
  * (`families`, e.g. "EGB-0475"), and the production day inside the code equal to the printed PRD.
+ * `newFamilyOk`: also accept a code in the full layout that no store has entered yet (used when two separate reads of
+ * the same photo agree exactly).
  */
-export function labelReadChecks(r: { batch: string; prod: string; exp: string }, families: string[]): boolean {
+export function labelReadChecks(r: { batch: string; prod: string; exp: string }, families: string[], newFamilyOk = false): boolean {
   if (!r.batch || !r.prod || !r.exp || r.exp <= r.prod) return false;
   const family = batchFamily(r.batch);
-  if (!family || (families.length && !families.includes(family))) return false;
+  if (!family) return false;
+  if (families.length && !families.includes(family)) {
+    // a product number no store has entered yet: only in the full layout, whose day, month and year must match PRD
+    if (!newFamilyOk || !batchCodeDay(r.batch)) return false;
+  }
   const day = batchCodeDay(r.batch);
   if (day) return day === r.prod;
   // older layout without month and year (BSR09M048-2): the day of month must still match

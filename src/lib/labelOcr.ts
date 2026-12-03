@@ -116,12 +116,21 @@ export async function readLabelBox(box: HTMLCanvasElement, bean: BeanKey): Promi
     const all = Object.keys(owners);
     const mine = all.filter((p) => owners[p] === bean);
     const w = await ocrWorker();
+    // reads that pass every check except that no store has entered this code yet (a new product number)
+    const newCodes = new Set<string>();
     turns: for (const turn of TURNS) {
       for (const tilt of TILTS) {
         const { data } = await w.recognize(prepare(box, turn + tilt));
         text += `\n~~ ${turn + tilt}\n${data.text}`;
-        const r = parseLabelText(data.text, mine, all);
-        if (labelReadChecks(r, known.families)) {
+        const r = parseLabelText(data.text, mine, all, known.families);
+        let ok = labelReadChecks(r, known.families);
+        if (!ok && labelReadChecks(r, known.families, true)) {
+          // a new code: trusted once two separate reads (another tilt) give exactly the same code and dates
+          const key = `${r.batch} ${r.prod} ${r.exp}`;
+          ok = newCodes.has(key);
+          newCodes.add(key);
+        }
+        if (ok) {
           const other = owners[r.batch.slice(0, 3)];
           const ms = Math.round(performance.now() - t0);
           void api.scanLog({ how: 'free', bean, ms, text: `${turn + tilt}: ${data.text}`, ...r }).catch(() => {});
