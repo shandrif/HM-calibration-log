@@ -245,7 +245,7 @@ function Stat({ label, value, tone }: { label: string; value: React.ReactNode; t
 function Row({ t, b, all, now, tanks }: { t: Strings; b: Batch; all: Batch[]; now: number; tanks: StoreInfo['tanks'] }) {
   const outcome = batchOutcome(b, all, now);
   const label = slotLabel(t, b.s);
-  const statusText = { voided: t.voided, emptied: b.s.startsWith('espresso') ? t.wasReset : t.emptied, replaced: t.replaced, expired: t.expired, active: t.active }[outcome];
+  const statusText = { voided: t.voided, emptied: b.s.startsWith('espresso') ? t.wasReset : t.emptied, replaced: t.replaced, expired: t.timeUp, active: t.active }[outcome];
   return (
     <div className="pdf-row" data-outcome={outcome} style={{ height: ROW_H }}>
       <span className="c-time" dir="ltr">{clock(b.t)}</span>

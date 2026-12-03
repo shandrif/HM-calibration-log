@@ -1199,7 +1199,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
 
 // ---------------------------------------------------------------- tanks
 
-/** "12:04 left", "Brewing 3:10", "Expired +2:00", "Empty". */
+/** "12:04 left", "Brewing 3:10", "Check now +2:00", "Empty". */
 export function tankStatus(tk: TankView, t: ReturnType<typeof useI18n>['t']) {
   if (tk.phase === 'none') return t.tankEmpty;
   if (tk.phase === 'brewing') return `${t.brewing} ${countdown(tk.remaining)}`;

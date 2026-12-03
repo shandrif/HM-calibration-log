@@ -150,8 +150,8 @@ export function preloadVoice() {
     ['hot_drip', 'iced_drip'].flatMap((st) => ['ethiopian', 'brazilian'].flatMap((b) => [`${st}_${b}`, ...[1, 2, 3, 4, 5, 6].map((n) => `${st}_${b}_t${n}`)])),
   );
   for (const n of names) {
-    void clipUrl(`/voice/expired_${n}.mp3`);
-    void clipUrl(`/voice/soon_${n}.mp3`);
+    void clipUrl(`/voice/v2/expired_${n}.mp3`);
+    void clipUrl(`/voice/v2/soon_${n}.mp3`);
   }
 }
 
@@ -281,7 +281,7 @@ async function playAlarm() {
 }
 
 /** Spoken file for an expired item: slot like "hot_drip:ethiopian" or "espresso_hot", tank number only when the store has several. */
-export const expiredClip = (slot: string, tank: number | null) => `/voice/expired_${slot.replace(':', '_')}${tank ? `_t${tank}` : ''}.mp3`;
+export const expiredClip = (slot: string, tank: number | null) => `/voice/v2/expired_${slot.replace(':', '_')}${tank ? `_t${tank}` : ''}.mp3`;
 
 /** Repeats until stopAlarm(): the voice clips in turn when given, otherwise the buzzer. Safe to call again with a new list. */
 export function startAlarm(clips: string[] = []) {
@@ -316,7 +316,7 @@ let pendingSoon: string[] = [];
 let soonRunning = false;
 
 /** Spoken 5-minute warning for an item: same naming as expiredClip. */
-export const soonClip = (slot: string, tank: number | null) => `/voice/soon_${slot.replace(':', '_')}${tank ? `_t${tank}` : ''}.mp3`;
+export const soonClip = (slot: string, tank: number | null) => `/voice/v2/soon_${slot.replace(':', '_')}${tank ? `_t${tank}` : ''}.mp3`;
 
 /** Say each warning once. While an expiry alarm is sounding, they are said between its announcements. */
 export function announceSoon(clips: string[]) {

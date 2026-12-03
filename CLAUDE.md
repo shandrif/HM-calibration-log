@@ -13,7 +13,7 @@
 
 ## Expiry alarm
 
-- Expired items are announced by voice: one clip per item and tank in `public/voice/`
+- Expired items are announced by voice: one clip per item and tank in `public/voice/v2/` (a new folder whenever the clips change, so tablets can't keep old cached ones)
   (`expired_<slot>[_t<tank>].mp3`), played by `src/lib/sound.ts`. Keep the voice as the alarm.
 - The buzzer is only a last resort for a round in which a clip could not be played at all;
   the voice is tried again on the next round. Do not switch the alarm back to the buzzer.

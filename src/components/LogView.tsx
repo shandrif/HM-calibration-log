@@ -266,7 +266,7 @@ function LastCalibrations({ store, batches, day, isToday, now }: { store: StoreI
             status = { key: v.phase, label: v.phase === 'brewing' ? t.brewing : v.phase === 'soon' ? t.soon : v.phase === 'expired' ? t.expired : v.phase === 'none' ? '—' : t.freshStatus };
           } else {
             const o = batchOutcome(last, batches, now);
-            status = { key: o === 'expired' ? 'expired' : 'done', label: o === 'expired' ? t.expired : t.done };
+            status = { key: o === 'expired' ? 'expired' : 'done', label: o === 'expired' ? t.timeUp : t.done };
           }
           return (
             <div className="last-row" role="row" key={key}>
@@ -344,7 +344,7 @@ function LogSections({ batches, now, tanks }: { batches: Batch[]; now: number; t
                   const latest = latestIds.has(b.id);
                   const statusKey = b.v ? 'voided' : outcome === 'emptied' ? 'emptied' : latest ? (outcome === 'expired' ? 'expired' : 'latest') : outcome;
                   const statusLabel =
-                    statusKey === 'voided' ? t.voided : statusKey === 'emptied' ? (b.s.startsWith('espresso') ? t.wasReset : t.emptied) : statusKey === 'latest' ? t.latest : statusKey === 'expired' ? t.expired : statusKey === 'replaced' ? t.replaced : t.done;
+                    statusKey === 'voided' ? t.voided : statusKey === 'emptied' ? (b.s.startsWith('espresso') ? t.wasReset : t.emptied) : statusKey === 'latest' ? t.latest : statusKey === 'expired' ? t.timeUp : statusKey === 'replaced' ? t.replaced : t.done;
                   return (
                     <motion.div
                       key={b.id}

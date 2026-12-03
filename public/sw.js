@@ -1,9 +1,9 @@
 /* HM Calibration Log service worker: offline shell + expiry notifications. */
-const CACHE = 'hm-shell-v9';
+const CACHE = 'hm-shell-v10';
 // spoken announcements (one file per item / tank): "please check now" (time is up) and "please check in five minutes"; kept for offline use
 const VOICE = ['espresso', 'espresso_hot', 'espresso_cold']
   .concat(['hot_drip', 'iced_drip'].flatMap((st) => ['ethiopian', 'brazilian'].flatMap((b) => [`${st}_${b}`, ...[1, 2, 3, 4, 5, 6].map((n) => `${st}_${b}_t${n}`)])))
-  .flatMap((n) => [`/voice/expired_${n}.mp3`, `/voice/soon_${n}.mp3`]);
+  .flatMap((n) => [`/voice/v2/expired_${n}.mp3`, `/voice/v2/soon_${n}.mp3`]);
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', ...VOICE];
 
 self.addEventListener('install', (e) => {
@@ -65,8 +65,8 @@ self.addEventListener('fetch', (e) => {
 });
 
 const LABELS = {
-  en: { espresso_hot: 'Espresso · Hot', espresso_cold: 'Espresso · Cold', espresso: 'Espresso', hot_drip: 'Hot drip', iced_drip: 'Iced drip', ethiopian: 'Ethiopian', brazilian: 'Brazilian', expired: 'expired', title: 'Batch expired', body: 'Open the board to start a new batch.', okTitle: 'HM Calibration Log', okBody: 'Notifications are working on this device.', gcTitle: 'Grind check due', gcBody: 'Do the KRUVE + TDS check for this shift:' },
-  ar: { espresso_hot: 'إسبريسو · ساخن', espresso_cold: 'إسبريسو · بارد', espresso: 'إسبريسو', hot_drip: 'مقطّرة ساخنة', iced_drip: 'مقطّرة مثلّجة', ethiopian: 'إثيوبي', brazilian: 'برازيلي', expired: 'منتهية', title: 'دفعة منتهية', body: 'افتح اللوحة لبدء دفعة جديدة.', okTitle: 'سجل المعايرة', okBody: 'الإشعارات تعمل على هذا الجهاز.', gcTitle: 'فحص الطحن مطلوب', gcBody: 'قم بفحص كروفي و TDS لهذه الوردية:' },
+  en: { espresso_hot: 'Espresso · Machine 1', espresso_cold: 'Espresso · Machine 2', espresso: 'Espresso · Machine', hot_drip: 'Hot drip', iced_drip: 'Iced drip', ethiopian: 'Ethiopian', brazilian: 'Brazilian', expired: 'please check now', title: 'Please check now', body: 'Open the board to check.', okTitle: 'HM Calibration Log', okBody: 'Notifications are working on this device.', gcTitle: 'Grind check due', gcBody: 'Do the KRUVE + TDS check for this shift:' },
+  ar: { espresso_hot: 'إسبريسو · ماكينة 1', espresso_cold: 'إسبريسو · ماكينة 2', espresso: 'إسبريسو · الماكينة', hot_drip: 'مقطّرة ساخنة', iced_drip: 'مقطّرة مثلّجة', ethiopian: 'إثيوبي', brazilian: 'برازيلي', expired: 'يرجى التحقق الآن', title: 'يرجى التحقق الآن', body: 'افتح اللوحة للتحقق.', okTitle: 'سجل المعايرة', okBody: 'الإشعارات تعمل على هذا الجهاز.', gcTitle: 'فحص الطحن مطلوب', gcBody: 'قم بفحص كروفي و TDS لهذه الوردية:' },
 };
 
 function label(L, slot) {
