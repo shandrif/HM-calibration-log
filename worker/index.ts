@@ -94,6 +94,32 @@ const tz = (env: Env) => Number(env.TZ_OFFSET_MIN || 180);
 const err = (c: Context, status: number, code: string, extra: object = {}) =>
   c.json({ error: code, ...extra }, status as 400);
 
+/**
+ * Cross-site request guard for every API call that changes something.
+ * Session cookies are SameSite=Lax, which browsers still send on requests from sibling sites
+ * (any *.hmreport.com page counts as the same site), and readBody() accepts any body type. Without
+ * this, a page on another hmreport.com subdomain could post to e.g. /api/admin/pins and reset every
+ * store PIN while an admin is signed in. So: a browser request must come from this app's own origin,
+ * and a request with a body must be JSON (which other origins cannot send without a CORS preflight).
+ */
+app.use('/api/*', async (c, next) => {
+  const m = c.req.method;
+  if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return next();
+  const allowed = new Set([new URL(c.req.url).origin]);
+  if (c.env.PUBLIC_ORIGIN) allowed.add(c.env.PUBLIC_ORIGIN.replace(/\/+$/, ''));
+  const origin = c.req.header('origin');
+  if (origin) {
+    if (!allowed.has(origin)) return err(c, 403, 'bad_origin');
+  } else {
+    const site = c.req.header('sec-fetch-site');
+    if (site && site !== 'same-origin' && site !== 'none') return err(c, 403, 'bad_origin');
+  }
+  const len = Number(c.req.header('content-length') ?? 0);
+  const type = (c.req.header('content-type') ?? '').toLowerCase();
+  if ((len > 0 || c.req.header('transfer-encoding')) && !type.startsWith('application/json')) return err(c, 415, 'json_only');
+  return next();
+});
+
 function storeInfo(s: StoreRow): StoreInfo {
   return {
     id: s.id,
