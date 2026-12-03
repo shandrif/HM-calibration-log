@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, batchCodeDay, dripTenths, tanksFor, tankList } from '../shared/config';
+import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, batchCodeDay, canScanBag, dripTenths, tanksFor, tankList } from '../shared/config';
 import { api, ApiError } from './lib/api';
 import { useI18n, fmt, slotLabel } from './lib/i18n';
 import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration, addDays, formatDay } from './lib/time';
@@ -998,6 +998,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
       <BeanSheet
         state={beanSheet}
         current={beanSheet ? store.beans?.[beanSheet.bean] : undefined}
+        canScan={canScanBag(store.code)}
         onClose={() => setBeanSheet(null)}
         onSkip={() => {
           if (!beanSheet) return;
@@ -1275,12 +1276,15 @@ function plusMonths(day: string, n: number) {
 function BeanSheet({
   state,
   current,
+  canScan,
   onClose,
   onSave,
   onSkip,
 }: {
   state: null | { bean: BeanKey; then?: () => void; expired?: boolean };
   current?: BeanBatch;
+  /** show Scan bag label (stores testing it) */
+  canScan: boolean;
   onClose: () => void;
   onSave: (batch: string, prod: string, exp: string) => Promise<void>;
   onSkip: () => void;
@@ -1374,10 +1378,12 @@ function BeanSheet({
             e.target.value = '';
           }}
         />
-        <button type="button" className="btn btn-scan btn-lg" disabled={scan === 'reading'} onClick={() => photoRef.current?.click()}>
-          {scan === 'reading' ? <span className="spinner" aria-hidden /> : <IconCamera />}
-          {scan === 'reading' ? t.scanning : t.scanBag}
-        </button>
+        {canScan && (
+          <button type="button" className="btn btn-scan btn-lg" disabled={scan === 'reading'} onClick={() => photoRef.current?.click()}>
+            {scan === 'reading' ? <span className="spinner" aria-hidden /> : <IconCamera />}
+            {scan === 'reading' ? t.scanning : t.scanBag}
+          </button>
+        )}
         {(scan === 'done' || scan === 'partial') && <p className="scan-note" data-partial={scan === 'partial' || undefined}>{scan === 'done' ? t.scanDone : t.scanPartial}</p>}
         <label className="field">
           <span>{current?.cur && !(current && !current.exp && value === current.cur) ? t.newBagBatch : t.batchNumber}</span>

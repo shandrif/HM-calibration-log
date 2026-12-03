@@ -13,6 +13,7 @@ import {
   thrownTenths,
   beanOf,
   normalizeBatch,
+  canScanBag,
   tankList,
   isTanks,
   packTanks,
@@ -478,8 +479,8 @@ app.post('/api/batches/:id/empty', requireStore, async (c) => {
 
 /** Read batch number, production and expiry date from a photo of the bag label. Staff check the result before saving. */
 app.post('/api/beans/scan', requireStore, async (c) => {
-  if (!c.env.AI) return err(c, 503, 'scan_unavailable');
   const store = c.get('store');
+  if (!c.env.AI || !canScanBag(store.code)) return err(c, 503, 'scan_unavailable');
   const b = await readBody<{ image?: string; bean?: string }>(c);
   const m = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.exec(String(b.image ?? ''));
   // the app shrinks photos to 1280 px first; anything far bigger is not from the app

@@ -156,6 +156,10 @@ export function batchCodeDay(batch: string): string | null {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+/** Stores that see Scan bag label while it is being tested (store codes). Empty = every store. */
+export const SCAN_TEST_STORES: string[] = ['RIY002'];
+export const canScanBag = (code: string) => !SCAN_TEST_STORES.length || SCAN_TEST_STORES.includes(code);
+
 const TO_DIGIT: Record<string, string> = { O: '0', D: '0', Q: '0', I: '1', L: '1', Z: '2', S: '5', G: '6', B: '8' };
 const TO_LETTER: Record<string, string> = { '0': 'O', '1': 'I', '2': 'Z', '5': 'S', '6': 'G', '8': 'B' };
 const editDistance1 = (a: string, b: string) => a.length === b.length && [...a].filter((ch, i) => ch !== b[i]).length === 1;
