@@ -344,7 +344,7 @@ function LogSections({ batches, now, tanks }: { batches: Batch[]; now: number; t
                   const latest = latestIds.has(b.id);
                   const statusKey = b.v ? 'voided' : outcome === 'emptied' ? 'emptied' : latest ? (outcome === 'expired' ? 'expired' : 'latest') : outcome;
                   const statusLabel =
-                    statusKey === 'voided' ? t.voided : statusKey === 'emptied' ? t.emptied : statusKey === 'latest' ? t.latest : statusKey === 'expired' ? t.expired : statusKey === 'replaced' ? t.replaced : t.done;
+                    statusKey === 'voided' ? t.voided : statusKey === 'emptied' ? (b.s.startsWith('espresso') ? t.wasReset : t.emptied) : statusKey === 'latest' ? t.latest : statusKey === 'expired' ? t.expired : statusKey === 'replaced' ? t.replaced : t.done;
                   return (
                     <motion.div
                       key={b.id}
