@@ -1,3 +1,8 @@
 # Tell browsers to always use https for this site (after one https visit, http:// is upgraded automatically)
+# The app may not be shown inside another site's frame (stops click-jacking of the admin page).
 /*
   Strict-Transport-Security: max-age=31536000
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
