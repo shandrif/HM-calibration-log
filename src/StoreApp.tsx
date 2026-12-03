@@ -1335,7 +1335,7 @@ function BeanSheet({
       haptic(15);
     } catch (e) {
       setScan(null);
-      toast.error(e instanceof ApiError && e.code === 'offline' ? t.scanOffline : t.scanFailed);
+      toast.error(e instanceof ApiError && e.code === 'offline' ? t.scanOffline : e instanceof ApiError && e.code === 'scan_limit' ? t.scanLimit : t.scanFailed);
     }
   };
   const submit = async () => {

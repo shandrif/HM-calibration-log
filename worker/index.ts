@@ -39,7 +39,7 @@ import {
   isDay,
   bagExpired,
 } from '../shared/config';
-import { signToken, verifyToken, hashPin, randomId, safeEqual } from './lib/crypto';
+import { signToken, verifyToken, hashPin, randomId, safeEqual, sha256hex } from './lib/crypto';
 import { checkGeofence, type Fix } from './lib/geo';
 import { sendTickle } from './lib/push';
 import { fetchUsage, planLimits, WARN_AT, type UsageSnapshot } from './lib/usage';
@@ -61,6 +61,8 @@ export interface Env {
   PLAN?: string;
   /** Testing only: comma-separated store codes whose hot drip expires 4 min after brewing. */
   FAST_HOT_DRIP_STORES?: string;
+  /** Secret mixed into PIN hashes made after it is set (see pinPepper). Lets SESSION_SECRET be changed safely. */
+  PIN_PEPPER?: string;
 }
 
 type StoreRow = {
@@ -119,10 +121,122 @@ app.use('/api/*', async (c, next) => {
     if (site && site !== 'same-origin' && site !== 'none') return err(c, 403, 'bad_origin');
   }
   const len = Number(c.req.header('content-length') ?? 0);
+  // The largest real request is a bag-label photo (under 1.5 MB). Anything bigger only costs CPU to parse.
+  if (len > MAX_BODY_BYTES) return err(c, 413, 'too_large');
   const type = (c.req.header('content-type') ?? '').toLowerCase();
   if ((len > 0 || c.req.header('transfer-encoding')) && !type.startsWith('application/json')) return err(c, 415, 'json_only');
   return next();
 });
+
+/** API answers may not be shown inside another site's frame (stops click-jacking of the admin page). */
+app.use('/api/*', async (c, next) => {
+  await next();
+  c.res.headers.set('X-Frame-Options', 'DENY');
+  c.res.headers.set('Content-Security-Policy', "frame-ancestors 'none'");
+  c.res.headers.set('X-Content-Type-Options', 'nosniff');
+  c.res.headers.set('Referrer-Policy', 'same-origin');
+});
+
+/** Only real browser push services (Chrome/Android, Firefox, Safari/iPhone, Edge/Windows) may be subscribed. */
+function isPushEndpoint(endpoint: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'https:' || u.port) return false;
+  const h = u.hostname;
+  return (
+    ['fcm.googleapis.com', 'android.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com'].includes(h) ||
+    h.endsWith('.push.apple.com') ||
+    h.endsWith('.notify.windows.com')
+  );
+}
+
+// ---------------------------------------------------------------- sign-in guard
+//
+// Wrong PINs and admin passwords are counted in the login_guard table (migration 0009) in ONE database
+// step before the PIN is checked, so guesses sent in parallel all count (the old read-then-write counter
+// let about 24 of 60 parallel guesses through). Counting per store AND per visitor IP means one person
+// typing wrong PINs no longer locks the store for everyone, while a store-wide limit still stops
+// guessing spread over many IPs. Until the migration is applied the old per-store counter is used.
+
+const GUARD_WINDOW_MS = 15 * 60 * 1000;
+const MAX_BODY_BYTES = 2_000_000;
+const SCANS_PER_DAY = 60;
+const PUSH_SUBS_PER_STORE = 20;
+
+const clientIp = (c: Context) => c.req.header('cf-connecting-ip') || 'unknown';
+
+/**
+ * Counts one attempt for `key` (max `max` per 15 minutes). Returns the time the key is locked until
+ * (0 = not locked), or null when the login_guard table does not exist yet.
+ */
+async function takeAttempt(env: Env, key: string, max: number, now: number): Promise<number | null> {
+  try {
+    const r = await env.DB.prepare(
+      `INSERT INTO login_guard (key, fails, locked_until, updated_at) VALUES (?1, 1, 0, ?2)
+       ON CONFLICT (key) DO UPDATE SET
+         fails = CASE WHEN locked_until > ?2 THEN fails WHEN updated_at < ?2 - ?3 THEN 1 ELSE fails + 1 END,
+         locked_until = CASE WHEN locked_until > ?2 THEN locked_until
+                             WHEN updated_at >= ?2 - ?3 AND fails + 1 > ?4 THEN ?2 + ?3 ELSE 0 END,
+         updated_at = ?2
+       RETURNING locked_until`,
+    )
+      .bind(key, now, GUARD_WINDOW_MS, max)
+      .first<{ locked_until: number }>();
+    return r && r.locked_until > now ? r.locked_until : 0;
+  } catch (e) {
+    if (/no such table/i.test(String(e))) return null;
+    throw e;
+  }
+}
+
+async function clearAttempts(env: Env, keys: string[]) {
+  try {
+    await env.DB.prepare(`DELETE FROM login_guard WHERE key IN (${keys.map((_, i) => `?${i + 1}`).join(',')})`).bind(...keys).run();
+  } catch {
+    /* table not there yet */
+  }
+}
+
+// PINs made after PIN_PEPPER is set are hashed with it (their salt starts with "p2."), so SESSION_SECRET
+// can later be changed (to sign everyone out) without breaking those PINs. Older PINs keep SESSION_SECRET.
+const PEPPER_MARK = 'p2.';
+const newPinSalt = (env: Env) => (env.PIN_PEPPER ? PEPPER_MARK : '') + randomId(12);
+const pinPepper = (env: Env, salt: string) => (salt.startsWith(PEPPER_MARK) && env.PIN_PEPPER ? env.PIN_PEPPER : env.SESSION_SECRET);
+const pinHashFor = (env: Env, pin: string, salt: string) => hashPin(pin, salt, pinPepper(env, salt));
+
+/**
+ * Checks a store PIN with the sign-in guard. Returns null when the PIN is right, otherwise the error
+ * response to send (`badCode` for a wrong PIN, 429 `locked` while locked).
+ */
+async function checkStorePin(c: AppCtx, store: StoreRow, pin: string, badCode: string): Promise<Response | null> {
+  const now = Date.now();
+  const keys = [`pin:${store.id}:${clientIp(c)}`, `pin:${store.id}`];
+  const mine = await takeAttempt(c.env, keys[0], 5, now);
+  if (mine === null) return legacyStorePin(c, store, pin, badCode);
+  if (mine) return err(c, 429, 'locked', { until: mine });
+  const all = await takeAttempt(c.env, keys[1], 20, now);
+  if (all) return err(c, 429, 'locked', { until: all });
+  const ok = !!store.pin_hash && safeEqual(await pinHashFor(c.env, pin, store.pin_salt), store.pin_hash);
+  if (!ok) return err(c, 401, badCode);
+  await clearAttempts(c.env, keys);
+  return null;
+}
+
+/** The old per-store counter, used only until migration 0009 is applied. */
+async function legacyStorePin(c: AppCtx, store: StoreRow, pin: string, badCode: string): Promise<Response | null> {
+  const now = Date.now();
+  if (store.locked_until > now) return err(c, 429, 'locked', { until: store.locked_until });
+  const ok = !!store.pin_hash && safeEqual(await pinHashFor(c.env, pin, store.pin_salt), store.pin_hash);
+  if (ok) return null;
+  const fails = store.fail_count + 1;
+  const lock = fails >= 5 ? now + GUARD_WINDOW_MS : 0;
+  await c.env.DB.prepare('UPDATE stores SET fail_count = ?1, locked_until = ?2 WHERE id = ?3').bind(lock ? 0 : fails, lock, store.id).run();
+  return err(c, 401, badCode);
+}
 
 function storeInfo(s: StoreRow): StoreInfo {
   return {
@@ -255,7 +369,8 @@ function todayAndYesterday(env: Env, now: number) {
 
 async function requireStore(c: AppCtx, next: () => Promise<void>) {
   const s = await verifyToken<Session>(getCookie(c, STORE_COOKIE), c.env.SESSION_SECRET);
-  if (!s) return err(c, 401, 'signed_out');
+  // a sign-in is good for as long as its cookie (180 days), also when someone kept a copy of the cookie
+  if (!s || !(Date.now() - s.iat <= COOKIE_MAX_AGE * 1000)) return err(c, 401, 'signed_out');
   const store = await c.env.DB.prepare('SELECT * FROM stores WHERE id = ?1').bind(s.sid).first<StoreRow>();
   if (!store || !store.active || store.pin_ver !== s.pv) {
     deleteCookie(c, STORE_COOKIE, { path: '/' });
@@ -273,17 +388,9 @@ app.post('/api/login', async (c) => {
   const store = await c.env.DB.prepare('SELECT * FROM stores WHERE code = ?1').bind(code).first<StoreRow>();
   const now = Date.now();
   if (!store || !store.active) return err(c, 401, 'bad_login');
-  if (store.locked_until > now) return err(c, 429, 'locked', { until: store.locked_until });
   if (!store.pin_hash) return err(c, 401, 'no_pin');
-  const hash = await hashPin(pin, store.pin_salt, c.env.SESSION_SECRET);
-  if (!safeEqual(hash, store.pin_hash)) {
-    const fails = store.fail_count + 1;
-    const lock = fails >= 5 ? now + 15 * 60 * 1000 : 0;
-    await c.env.DB.prepare('UPDATE stores SET fail_count = ?1, locked_until = ?2 WHERE id = ?3')
-      .bind(lock ? 0 : fails, lock, store.id)
-      .run();
-    return err(c, 401, 'bad_login');
-  }
+  const denied = await checkStorePin(c, store, pin, 'bad_login');
+  if (denied) return denied;
   const geo = checkGeofence(store, parseFix(body.fix));
   // location is never required: just remember what this sign-in shared (one row update)
   const loc = store.lat == null ? 'nostore' : geo.distance == null ? 'none' : geo.ok ? 'in' : 'out';
@@ -485,6 +592,18 @@ app.post('/api/beans/scan', requireStore, async (c) => {
   const m = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.exec(String(b.image ?? ''));
   // the app shrinks photos to 1280 px first; anything far bigger is not from the app
   if (!m || b.image!.length > 1_500_000) return err(c, 400, 'bad_image');
+  // each read costs Workers AI time: at most SCANS_PER_DAY per store per day
+  try {
+    const used = await c.env.DB.prepare(
+      `INSERT INTO login_guard (key, fails, locked_until, updated_at) VALUES (?1, 1, 0, ?2)
+       ON CONFLICT (key) DO UPDATE SET fails = fails + 1, updated_at = ?2 RETURNING fails`,
+    )
+      .bind(`scan:${store.id}:${dayKey(Date.now(), tz(c.env))}`, Date.now())
+      .first<{ fails: number }>();
+    if ((used?.fails ?? 0) > SCANS_PER_DAY) return err(c, 429, 'scan_limit');
+  } catch (e) {
+    if (!/no such table/i.test(String(e))) throw e;
+  }
   // code prefixes in use and the bean each belongs to (EGB espresso, ESB ethiopian, BRM brazilian, ...): fixes a misread
   // letter in the prefix and spots a bag of another bean
   const bean = BEAN_KEYS.includes(b.bean as BeanKey) ? (b.bean as BeanKey) : null;
@@ -564,14 +683,8 @@ app.put('/api/tanks', requireStore, async (c) => {
   const store = c.get('store');
   const b = await readBody<{ tanks?: Record<string, number>; pin?: string; force?: boolean }>(c);
   const now = Date.now();
-  if (store.locked_until > now) return err(c, 429, 'locked', { until: store.locked_until });
-  const hash = await hashPin(String(b.pin ?? '').trim(), store.pin_salt, c.env.SESSION_SECRET);
-  if (!store.pin_hash || !safeEqual(hash, store.pin_hash)) {
-    const fails = store.fail_count + 1;
-    const lock = fails >= 5 ? now + 15 * 60 * 1000 : 0;
-    await c.env.DB.prepare('UPDATE stores SET fail_count = ?1, locked_until = ?2 WHERE id = ?3').bind(lock ? 0 : fails, lock, store.id).run();
-    return err(c, 401, 'bad_pin');
-  }
+  const denied = await checkStorePin(c, store, String(b.pin ?? '').trim(), 'bad_pin');
+  if (denied) return denied;
   if (!b.tanks || typeof b.tanks !== 'object') return err(c, 400, 'bad_tanks');
   for (const [k, v] of Object.entries(b.tanks)) if (!/^(hot|iced)_drip:(ethiopian|brazilian)$/.test(k) || !isTanks(v)) return err(c, 400, 'bad_tanks');
   const t = Object.fromEntries(Object.entries(b.tanks).map(([k, v]) => [k, typeof v === 'number' ? v : packTanks(v)]));
@@ -702,7 +815,14 @@ app.post('/api/checks', requireStore, async (c) => {
 app.post('/api/push/subscribe', requireStore, async (c) => {
   const store = c.get('store');
   const b = await readBody<{ endpoint?: string; keys?: { p256dh?: string; auth?: string } }>(c);
-  if (!b.endpoint || !/^https:\/\//.test(b.endpoint) || !b.keys?.p256dh || !b.keys?.auth) return err(c, 400, 'bad_sub');
+  if (!b.endpoint || !isPushEndpoint(b.endpoint) || !b.keys?.p256dh || !b.keys?.auth) return err(c, 400, 'bad_sub');
+  // at most PUSH_SUBS_PER_STORE devices per store: the oldest is dropped (each one costs a request every alarm round)
+  await c.env.DB.prepare(
+    `DELETE FROM push_subs WHERE store_id = ?1 AND endpoint != ?2 AND endpoint NOT IN
+       (SELECT endpoint FROM push_subs WHERE store_id = ?1 AND endpoint != ?2 ORDER BY created_at DESC LIMIT ?3)`,
+  )
+    .bind(store.id, b.endpoint, PUSH_SUBS_PER_STORE - 1)
+    .run();
   await c.env.DB.prepare(
     `INSERT INTO push_subs (endpoint, store_id, p256dh, auth, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
      ON CONFLICT (endpoint) DO UPDATE SET store_id = excluded.store_id`,
@@ -741,18 +861,31 @@ app.post('/api/push/unsubscribe', requireStore, async (c) => {
 // ---------------------------------------------------------------- admin (head office)
 
 async function requireAdmin(c: Context<{ Bindings: Env }>, next: () => Promise<void>) {
-  const s = await verifyToken<{ adm: number; iat: number }>(getCookie(c, ADMIN_COOKIE), c.env.SESSION_SECRET);
-  if (!s?.adm || Date.now() - s.iat > 7 * 24 * 3600 * 1000) return err(c, 401, 'signed_out');
+  const s = await verifyToken<{ adm: number; iat: number; pw?: string }>(getCookie(c, ADMIN_COOKIE), c.env.SESSION_SECRET);
+  if (!s?.adm || !(Date.now() - s.iat <= 7 * 24 * 3600 * 1000)) return err(c, 401, 'signed_out');
+  // changing ADMIN_PASSWORD signs every admin device out
+  if (!c.env.ADMIN_PASSWORD || s.pw !== (await adminPwTag(c.env.ADMIN_PASSWORD))) return err(c, 401, 'signed_out');
   await next();
 }
 
+/** A short fingerprint of the admin password kept in the admin cookie (not the password itself). */
+const adminPwTag = async (pw: string) => (await sha256hex('admin-session:' + pw)).slice(0, 16);
+
 app.post('/api/admin/login', async (c) => {
   const { password } = await readBody<{ password?: string }>(c);
+  // wrong passwords are counted per visitor IP (10) and for everyone together (50) per 15 minutes
+  const now = Date.now();
+  const keys = [`adm:${clientIp(c)}`, 'adm:*'];
+  const mine = await takeAttempt(c.env, keys[0], 10, now);
+  const all = mine === null ? null : mine || (await takeAttempt(c.env, keys[1], 50, now));
+  if (mine || all) return err(c, 429, 'locked', { until: mine || all });
   if (!c.env.ADMIN_PASSWORD || !password || !safeEqual(String(password), c.env.ADMIN_PASSWORD)) {
     await new Promise((r) => setTimeout(r, 800));
     return err(c, 401, 'bad_login');
   }
-  setCookie(c, ADMIN_COOKIE, await signToken({ adm: 1, iat: Date.now() }, c.env.SESSION_SECRET), { ...cookieOpts(c), maxAge: 7 * 24 * 3600 });
+  await clearAttempts(c.env, [keys[0]]);
+  const token = await signToken({ adm: 1, iat: now, pw: await adminPwTag(c.env.ADMIN_PASSWORD) }, c.env.SESSION_SECRET);
+  setCookie(c, ADMIN_COOKIE, token, { ...cookieOpts(c), maxAge: 7 * 24 * 3600 });
   return c.json({ ok: true });
 });
 
@@ -841,8 +974,8 @@ app.post('/api/admin/stores', requireAdmin, async (c) => {
   const b = await readBody<StoreInput>(c);
   const bad = validateStoreInput(b, true);
   if (bad) return err(c, 400, bad);
-  const salt = randomId(12);
-  const hash = await hashPin(String(b.pin), salt, c.env.SESSION_SECRET);
+  const salt = newPinSalt(c.env);
+  const hash = await pinHashFor(c.env, String(b.pin), salt);
   try {
     const r = await c.env.DB.prepare(
       `INSERT INTO stores (code, name, name_ar, pin_hash, pin_salt, lat, lng, radius_m, espresso_mode, created_at, tanks)
@@ -890,9 +1023,9 @@ app.put('/api/admin/stores/:id', requireAdmin, async (c) => {
   for (const k of ['city', 'region', 'area_manager', 'rom'] as const) if (b[k] !== undefined) set(k, String(b[k]).trim().slice(0, 80));
   if (b.tanks !== undefined) set('tanks', JSON.stringify(b.tanks));
   if (b.pin) {
-    const salt = randomId(12);
+    const salt = newPinSalt(c.env);
     set('pin_salt', salt);
-    set('pin_hash', await hashPin(String(b.pin), salt, c.env.SESSION_SECRET));
+    set('pin_hash', await pinHashFor(c.env, String(b.pin), salt));
     sets.push('pin_ver = pin_ver + 1', 'fail_count = 0', 'locked_until = 0'); // signs out all devices of this store
   }
   if (!sets.length) return c.json({ ok: true });
@@ -933,11 +1066,11 @@ app.post('/api/admin/pins', requireAdmin, async (c) => {
   const stmts: D1PreparedStatement[] = [];
   for (const s of targets) {
     const pin = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
-    const salt = randomId(12);
+    const salt = newPinSalt(c.env);
     stmts.push(
       c.env.DB.prepare(
         `UPDATE stores SET pin_salt = ?1, pin_hash = ?2, pin_ver = pin_ver + 1, fail_count = 0, locked_until = 0 WHERE id = ?3`,
-      ).bind(salt, await hashPin(pin, salt, c.env.SESSION_SECRET), s.id),
+      ).bind(salt, await pinHashFor(c.env, pin, salt), s.id),
     );
     out.push({ id: s.id, code: s.code, name: s.name, pin });
   }
@@ -1288,6 +1421,12 @@ async function nightly(env: Env) {
     env.DB.prepare('DELETE FROM checks WHERE sd < ?1').bind(cutoff),
     env.DB.prepare('DELETE FROM downtime WHERE day < ?1 AND on_at IS NOT NULL').bind(cutoff),
   ]);
+  // sign-in and scan counters older than two days are no longer needed (kept apart: the table may not exist yet)
+  try {
+    await env.DB.prepare('DELETE FROM login_guard WHERE updated_at < ?1 AND locked_until < ?2').bind(now - 2 * 24 * 3600 * 1000, now).run();
+  } catch {
+    /* migration 0009 not applied yet */
+  }
 }
 
 export default {
