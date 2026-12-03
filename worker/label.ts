@@ -1,4 +1,4 @@
-import { batchCodeDay, cleanScannedBatch, normalizeBatch } from '../shared/config';
+import { batchCodeDay, cleanScannedBatch, labelDay, normalizeBatch } from '../shared/config';
 
 /** Model that reads bag labels (tested on the inkjet print of the roastery bags; runs in the free daily Workers AI allowance). */
 export const LABEL_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
@@ -14,16 +14,6 @@ export const labelRequest = (image: string) => ({
   max_tokens: 120,
   temperature: 0.2,
 });
-
-/** "02/11/2026" (day first, as printed on the bags) -> "2026-11-02"; '' when not a real date. */
-export function labelDay(v: unknown): string {
-  const m = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/.exec(String(v ?? '').trim());
-  if (!m) return '';
-  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  const dt = new Date(Date.UTC(y, mo - 1, d));
-  if (dt.getUTCDate() !== d || dt.getUTCMonth() !== mo - 1) return '';
-  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-}
 
 export interface LabelRead {
   batch: string;

@@ -160,7 +160,7 @@ export function batchCodeDay(batch: string): string | null {
 export const SCAN_TEST_STORES: string[] = ['RIY002'];
 export const canScanBag = (code: string) => !SCAN_TEST_STORES.length || SCAN_TEST_STORES.includes(code);
 
-const TO_DIGIT: Record<string, string> = { O: '0', D: '0', Q: '0', I: '1', L: '1', Z: '2', S: '5', G: '6', B: '8' };
+const TO_DIGIT: Record<string, string> = { O: '0', D: '0', Q: '0', U: '0', I: '1', L: '1', Z: '2', S: '5', G: '6', B: '8' };
 const TO_LETTER: Record<string, string> = { '0': 'O', '1': 'I', '2': 'Z', '5': 'S', '6': 'G', '8': 'B' };
 const editDistance1 = (a: string, b: string) => a.length === b.length && [...a].filter((ch, i) => ch !== b[i]).length === 1;
 
@@ -195,6 +195,93 @@ export function cleanScannedBatch(read: string, beanPrefixes: string[] = [], all
   } else mid.forEach((_, i) => digit(i));
   const tail = [...m[3]].map((ch) => TO_DIGIT[ch] ?? ch).join('');
   return `${prefix}${mid.join('')}-${tail}`;
+}
+
+/** "02/11/2026" (day first, as printed on the bags) -> "2026-11-02"; '' when not a real date. */
+export function labelDay(v: unknown): string {
+  const m = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/.exec(String(v ?? '').trim());
+  if (!m) return '';
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCDate() !== d || dt.getUTCMonth() !== mo - 1) return '';
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/**
+ * Batch number and dates from the text an on-device reader got from the label box, e.g.
+ * "| EGBOZKZ6M0475-4\nPRD: 02/11/2026\nEXP: 01/11/2027". Fields that can't be found are ''.
+ */
+export function parseLabelText(text: string, beanPrefixes: string[] = [], allPrefixes: string[] = beanPrefixes): { batch: string; prod: string; exp: string } {
+  const lines = text
+    .toUpperCase()
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const dateIn = (l: string) => {
+    const m = /(\d{1,2})\s*[/.\-,|]\s*(\d{1,2})\s*[/.\-,|]\s*(\d{4})/.exec(l.replace(/[OD]/g, '0'));
+    return m ? labelDay(`${m[1]}/${m[2]}/${m[3]}`) : '';
+  };
+  let prod = '';
+  let exp = '';
+  const dates: string[] = [];
+  for (const l of lines) {
+    const d = dateIn(l);
+    if (!d) continue;
+    dates.push(d);
+    if (/P\W?R\W?D|PR0/.test(l) && !prod) prod = d;
+    else if (/E\W?X\W?P|XP/.test(l) && !exp) exp = d;
+  }
+  // labels print PRD above EXP: use the order when a line's name wasn't read
+  if (!prod && dates.length >= 2) prod = dates[0];
+  if (!exp && dates.length >= 2) exp = dates[dates.length - 1] === prod ? '' : dates[dates.length - 1];
+  let batch = '';
+  for (const l of lines) {
+    if (/P\W?R\W?D|E\W?X\W?P/.test(l)) continue;
+    // "EGB02K26M0475 - 4" -> one word; stray marks the reader adds around it ("| ", "dl ") are separate words
+    const joined = l.replace(/\s*[-_~=—–]\s*/g, '-');
+    // each word on its own first; then the whole line without spaces (the reader sometimes splits the code: "MU4 75-4")
+    for (const word of [...joined.split(/[\s|]+/), joined.replace(/[^A-Z0-9-]/g, '')]) {
+      const m = /([A-Z0-9]{7,20})-([A-Z0-9]{1,3})$/.exec(word);
+      if (!m) continue;
+      let code = m[1];
+      // stray letters glued in front: start where the code starts, i.e. at a prefix the stores use or, failing that,
+      // where the rest has the roastery layout (3 letters, day, month letter, year, shift, 3-4 digits)
+      const starts = [...Array(Math.max(1, code.length - 10)).keys()];
+      const clean = (i: number) => cleanScannedBatch(`${code.slice(i)}-0`, beanPrefixes, allPrefixes);
+      const at =
+        starts.find((i) => allPrefixes.includes(clean(i).slice(0, 3))) ??
+        starts.find((i) => /^[A-Z]{3}\d{2}[A-L]\d{2}[ME]\d{3,4}-0$/.test(clean(i)));
+      if (at) code = code.slice(at);
+      batch = normalizeBatch(cleanScannedBatch(`${code}-${m[2]}`, beanPrefixes, allPrefixes)) ?? '';
+      break;
+    }
+    if (batch) break;
+  }
+  return { batch, prod, exp };
+}
+
+/**
+ * Bean prefix and product number of a roastery batch code: "EGB02K26M0475-4" -> "EGB-0475", "BSR09M048-2" -> "BSR-048".
+ * Null when the code doesn't have the roastery layout.
+ */
+export function batchFamily(batch: string): string | null {
+  const m = /^([A-Z]{3})\d{2}(?:[A-L]\d{2})?[ME](\d{3,4})-\d{1,3}$/.exec(batch);
+  return m ? `${m[1]}-${m[2]}` : null;
+}
+
+/**
+ * Whether a label read on the tablet can be trusted without a second opinion: every field present, expiry after
+ * production, the exact roastery layout with a bean prefix and product number the stores have entered before
+ * (`families`, e.g. "EGB-0475"), and the production day inside the code equal to the printed PRD.
+ */
+export function labelReadChecks(r: { batch: string; prod: string; exp: string }, families: string[]): boolean {
+  if (!r.batch || !r.prod || !r.exp || r.exp <= r.prod) return false;
+  const family = batchFamily(r.batch);
+  if (!family || (families.length && !families.includes(family))) return false;
+  const day = batchCodeDay(r.batch);
+  if (day) return day === r.prod;
+  // older layout without month and year (BSR09M048-2): the day of month must still match
+  return r.batch.slice(3, 5) === r.prod.slice(8, 10);
 }
 
 export interface StoreInfo {

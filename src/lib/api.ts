@@ -62,6 +62,10 @@ export const api = {
   void: (id: string, day: string) => req('POST', `/api/batches/${id}/void`, { day }),
   discard: (id: string, day: string, ml: number) => req('POST', `/api/batches/${id}/discard`, { day, ml }),
   staff: (names: string[]) => req<{ staff: string[] }>('PUT', '/api/staff', { names }),
+  /** Batch code prefix -> bean, for the on-device label reader. */
+  scanPrefixes: () => req<{ owners: Record<string, BeanKey>; families: string[] }>('GET', '/api/beans/prefixes'),
+  /** How an on-device label read went (logged on the server only). */
+  scanLog: (b: { how: string; bean: string; ms: number; text: string; batch?: string; prod?: string; exp?: string }) => req<{ ok: true }>('POST', '/api/beans/scan-log', b),
   /** Read batch number and dates from a photo of a bag label (data URL); staff check the result. */
   scanBag: (image: string, bean: string) => req<{ batch: string; prod: string; exp: string; looksLike?: BeanKey }>('POST', '/api/beans/scan', { image, bean }),
   setBean: (bean: string, batch: string, by: string, prod: string, exp: string) => req<{ beans: StoreInfo['beans'] }>('PUT', '/api/beans', { bean, batch, by, prod, exp }),

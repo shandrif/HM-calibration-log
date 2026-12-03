@@ -13,6 +13,7 @@ import {
   thrownTenths,
   beanOf,
   normalizeBatch,
+  batchFamily,
   canScanBag,
   tankList,
   isTanks,
@@ -477,6 +478,43 @@ app.post('/api/batches/:id/empty', requireStore, async (c) => {
   return done ? c.json({ ok: true, e: done.e, already: true }) : err(c, 409, 'cannot_empty');
 });
 
+/**
+ * Batch code prefixes in use and the bean each belongs to (EGB espresso, ESB ethiopian, BRM brazilian, ...):
+ * the prefix most often entered for that bean, among prefixes entered at least 5 times.
+ */
+async function prefixOwners(env: Env): Promise<Map<string, BeanKey>> {
+  const { results } = await env.DB.prepare(
+    'SELECT bean, substr(batch, 1, 3) AS p, count(*) AS n FROM bean_changes GROUP BY bean, p HAVING count(*) >= 5',
+  ).all<{ bean: BeanKey; p: string; n: number }>();
+  const best = new Map<string, { bean: BeanKey; n: number }>();
+  for (const r of results) if (r.n > (best.get(r.p)?.n ?? 0)) best.set(r.p, { bean: r.bean, n: r.n });
+  return new Map([...best].map(([p, o]) => [p, o.bean]));
+}
+
+/**
+ * For the app's own label reader, to check and fix what it reads on the tablet: prefix -> bean, and the bean prefix +
+ * product number pairs entered at least 3 times ("EGB-0475", "ESB-0138", ...); a new product is read by the AI until then.
+ */
+app.get('/api/beans/prefixes', requireStore, async (c) => {
+  if (!canScanBag(c.get('store').code)) return err(c, 403, 'scan_unavailable');
+  const { results } = await c.env.DB.prepare('SELECT batch, count(*) AS n FROM bean_changes GROUP BY batch').all<{ batch: string; n: number }>();
+  const seen = new Map<string, number>();
+  for (const r of results) {
+    const f = batchFamily(r.batch);
+    if (f) seen.set(f, (seen.get(f) ?? 0) + r.n);
+  }
+  const families = [...seen].filter(([, n]) => n >= 3).map(([f]) => f);
+  return c.json({ owners: Object.fromEntries(await prefixOwners(c.env)), families });
+});
+
+/** How a scan went when the tablet read the label itself (no AI): logged only, to follow how often that works. */
+app.post('/api/beans/scan-log', requireStore, async (c) => {
+  const b = await readBody<{ how?: string; bean?: string; ms?: number; text?: string; batch?: string; prod?: string; exp?: string }>(c);
+  const fields = JSON.stringify({ batch: b.batch, prod: b.prod, exp: b.exp }).slice(0, 200);
+  console.log('scan-free', c.get('store').code, String(b.how).slice(0, 20), String(b.bean).slice(0, 12), Number(b.ms) || 0, fields, JSON.stringify(String(b.text ?? '').slice(0, 300)));
+  return c.json({ ok: true });
+});
+
 /** Read batch number, production and expiry date from a photo of the bag label. Staff check the result before saving. */
 app.post('/api/beans/scan', requireStore, async (c) => {
   const store = c.get('store');
@@ -485,15 +523,9 @@ app.post('/api/beans/scan', requireStore, async (c) => {
   const m = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.exec(String(b.image ?? ''));
   // the app shrinks photos to 1280 px first; anything far bigger is not from the app
   if (!m || b.image!.length > 1_500_000) return err(c, 400, 'bad_image');
-  // code prefixes in use and the bean each belongs to (EGB espresso, ESB ethiopian, BRM brazilian, ...): fixes a misread
-  // letter in the prefix and spots a bag of another bean
   const bean = BEAN_KEYS.includes(b.bean as BeanKey) ? (b.bean as BeanKey) : null;
-  const owner = new Map<string, { bean: string; n: number }>();
-  const { results: used } = await c.env.DB.prepare(
-    'SELECT bean, substr(batch, 1, 3) AS p, count(*) AS n FROM bean_changes GROUP BY bean, p HAVING count(*) >= 5',
-  ).all<{ bean: string; p: string; n: number }>();
-  for (const r of used) if (r.n > (owner.get(r.p)?.n ?? 0)) owner.set(r.p, { bean: r.bean, n: r.n });
-  const beanPrefixes = used.filter((r) => r.bean === bean && owner.get(r.p)?.bean === bean).map((r) => r.p);
+  const owner = await prefixOwners(c.env);
+  const beanPrefixes = [...owner].filter(([, o]) => o === bean).map(([p]) => p);
   const ai = c.env.AI;
   const res = await readBagLabel(async () => {
     try {
@@ -509,7 +541,7 @@ app.post('/api/beans/scan', requireStore, async (c) => {
   console.log('scan', store.code, bean, JSON.stringify(res.reads), '->', batch, prod, exp);
   if (!batch && !prod && !exp) return err(c, 422, 'scan_unreadable');
   // the code belongs to another bean: the wrong bag was probably scanned
-  const other = owner.get(batch.slice(0, 3))?.bean;
+  const other = owner.get(batch.slice(0, 3));
   return c.json({ batch, prod, exp, ...(other && bean && other !== bean ? { looksLike: other } : {}) });
 });
 

@@ -13,6 +13,8 @@ import { Tile } from './components/Tile';
 import { Grams } from './components/Grams';
 import { Sheet } from './components/Sheet';
 import { DatePanel } from './components/DatePanel';
+import { ScanCamera } from './components/ScanCamera';
+import { readLabelBox, warmLabelReader } from './lib/labelOcr';
 import { DoseStepper } from './components/DoseStepper';
 import { Logo } from './components/Logo';
 import { IconBoard, IconLog, IconMore, IconBell, IconPlus, IconUser, IconMinus, IconChevron, IconVolume, IconCamera } from './components/Icons';
@@ -1299,9 +1301,16 @@ function BeanSheet({
   const [otherBean, setOtherBean] = useState<BeanKey | null>(null);
   const [otherBeanBatch, setOtherBeanBatch] = useState('');
   const photoRef = useRef<HTMLInputElement>(null);
+  // live camera with a guide box, read on the tablet first; without camera access, a photo from the system camera
+  const [cam, setCam] = useState(false);
+  const [noLiveCam, setNoLiveCam] = useState(false);
+  useEffect(() => {
+    if (state && canScan) warmLabelReader();
+  }, [state, canScan]);
   useEffect(() => {
     if (!state) return;
     setScan(null);
+    setCam(false);
     setOtherBean(null);
     // a bag without dates yet: keep its batch number and just ask for the dates
     const keep = current?.cur && !current.exp && !state.expired;
@@ -1320,12 +1329,21 @@ function BeanSheet({
   // the production day is printed inside most batch codes: flag a date that doesn't match (doesn't block saving)
   const codeDay = valid ? batchCodeDay(valid) : null;
   const prodWarn = codeDay && prod && prod !== codeDay ? fmt(t.prodCodeMismatch, { date: bagDay(codeDay, lang) }) : '';
-  const onPhoto = async (file: File | undefined) => {
-    if (!file) return;
+  const onPhoto = (file: File | undefined) => file && applyScan(async () => api.scanBag(await shrinkPhoto(file), state.bean));
+  const onBox = (box: HTMLCanvasElement) => {
+    setCam(false);
+    void applyScan(() => readLabelBox(box, state.bean));
+  };
+  const startScan = () => {
+    setDateOpen(null);
+    if (!noLiveCam && typeof navigator.mediaDevices?.getUserMedia === 'function') setCam(true);
+    else photoRef.current?.click();
+  };
+  const applyScan = async (read: () => Promise<{ batch: string; prod: string; exp: string; looksLike?: BeanKey }>) => {
     setScan('reading');
     setDateOpen(null);
     try {
-      const r = await api.scanBag(await shrinkPhoto(file), state.bean);
+      const r = await read();
       if (r.batch) setValue(r.batch);
       if (r.prod) setProd(r.prod);
       if (r.exp) setExp(r.exp);
@@ -1383,8 +1401,20 @@ function BeanSheet({
             e.target.value = '';
           }}
         />
-        {canScan && (
-          <button type="button" className="btn btn-scan btn-lg" disabled={scan === 'reading'} onClick={() => photoRef.current?.click()}>
+        {canScan && cam && (
+          <ScanCamera
+            onCapture={onBox}
+            onCancel={() => setCam(false)}
+            onFail={() => {
+              // no camera access in the page (permission or browser): a photo from the system camera still works
+              setCam(false);
+              setNoLiveCam(true);
+              toast(t.scanUsePhoto);
+            }}
+          />
+        )}
+        {canScan && !cam && (
+          <button type="button" className="btn btn-scan btn-lg" disabled={scan === 'reading'} onClick={startScan}>
             {scan === 'reading' ? <span className="spinner" aria-hidden /> : <IconCamera />}
             {scan === 'reading' ? t.scanning : t.scanBag}
           </button>

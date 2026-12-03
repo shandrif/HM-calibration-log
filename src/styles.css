@@ -6677,3 +6677,45 @@ summary:focus-visible {
 .bag-date-error[data-warn] {
   color: var(--tan-deep);
 }
+
+/* live camera with a guide box for the bag label */
+.scan-cam-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.scan-cam-hint {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.scan-cam {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  max-height: 46vh;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #000;
+}
+.scan-cam video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.scan-cam-box {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border: 3px solid #fff;
+  border-radius: 12px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.scan-cam-actions {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+}
