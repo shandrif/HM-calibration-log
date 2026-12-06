@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, batchCodeDay, canScanBag, dripTenths, tanksFor, tankList } from '../shared/config';
+import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, batchCodeDay, canScanBag, dripTenths, isIcedSlot, tanksFor, tankList } from '../shared/config';
 import { api, ApiError } from './lib/api';
 import { useI18n, fmt, slotLabel } from './lib/i18n';
 import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration, addDays, formatDay } from './lib/time';
@@ -252,7 +252,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
   // sheets
   const [staffSheet, setStaffSheet] = useState<null | { then?: (name: string) => void }>(null);
   const [espressoSheet, setEspressoSheet] = useState<null | { slot: string; d1: number; d2: number; w1: number; w2: number; by: string }>(null);
-  const [discardSheet, setDiscardSheet] = useState<null | { id: string; day: string; label: string }>(null);
+  const [discardSheet, setDiscardSheet] = useState<null | { id: string; day: string; label: string; iced: boolean }>(null);
   const [resetSheet, setResetSheet] = useState<null | { batches: Batch[]; pick?: string }>(null);
   const [tankSheet, setTankSheet] = useState<null | { view: SlotView }>(null);
   const [grindSheet, setGrindSheet] = useState<null | { bean: Bean }>(null);
@@ -427,7 +427,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
       }
       if (view.def.kind === 'drip' && previous) {
         const l = slotLabel(t, view.def.slot);
-        setDiscardSheet({ id: res.batch.id, day: res.day, label: `${l.group} · ${l.item}${multiTank(view) ? ` · ${t.tank} ${tank}` : ''}` });
+        setDiscardSheet({ id: res.batch.id, day: res.day, iced: isIcedSlot(view.def.slot), label: `${l.group} · ${l.item}${multiTank(view) ? ` · ${t.tank} ${tank}` : ''}` });
       }
     } catch (e) {
       if (e instanceof ApiError && e.code === 'bad_tank' && e.data.tanks && typeof e.data.tanks === 'object') {
@@ -458,7 +458,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
       haptic(15);
       // then: how much coffee was thrown from that tank (not asked again if it had already been reset)
       // (espresso waste is recorded as thrown shots instead)
-      if (!r.already && view.def.kind === 'drip') setDiscardSheet({ id: batch.id, day, label: tankName(view, tank) });
+      if (!r.already && view.def.kind === 'drip') setDiscardSheet({ id: batch.id, day, iced: isIcedSlot(view.def.slot), label: tankName(view, tank) });
       else toast.success(`↺ ${tankName(view, tank)} · 00:00`);
     } catch (e) {
       handleError(e);
@@ -1657,7 +1657,7 @@ function StaffSheet({
 
 // ---------------------------------------------------------------- discard
 
-function DiscardSheet({ state, onClose, onSave }: { state: null | { id: string; label: string }; onClose: () => void; onSave: (ml: number) => void }) {
+function DiscardSheet({ state, onClose, onSave }: { state: null | { id: string; label: string; iced: boolean }; onClose: () => void; onSave: (ml: number) => void }) {
   const { t, lang } = useI18n();
   const [custom, setCustom] = useState<number | null>(null);
   const [left, setLeft] = useState(10);
@@ -1699,7 +1699,7 @@ function DiscardSheet({ state, onClose, onSave }: { state: null | { id: string; 
                       <span className="num">{litres(ml)}</span>&nbsp;{t.litres}
                     </span>
                     <small>
-                      <Grams tenths={dripTenths(ml)} lang={lang} />
+                      <Grams tenths={dripTenths(ml, state?.iced)} lang={lang} />
                     </small>
                   </button>
                 ))}
@@ -1719,7 +1719,7 @@ function DiscardSheet({ state, onClose, onSave }: { state: null | { id: string; 
               <div className="litre-value num">
                 {(custom / 1000).toFixed(2).replace(/\.?0+$/, '')} <small>{t.litres}</small>
                 <div className="litre-grams">
-                  = <Grams tenths={dripTenths(custom)} lang={lang} />
+                  = <Grams tenths={dripTenths(custom, state?.iced)} lang={lang} />
                 </div>
               </div>
               <button className="round-btn" onClick={() => setCustom(Math.min(50000, custom + 250))} aria-label="+">

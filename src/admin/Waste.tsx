@@ -3,11 +3,12 @@ import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import { DateRange, lastDays, type Range } from './DateRange';
 import { adminApi, type AdminStore, type WasteResponse } from '../lib/api';
-import { formatGrams, dripTenths, thrownTenths } from '../../shared/config';
+import { formatGrams, slotDripTenths, thrownTenths } from '../../shared/config';
 
 type GroupBy = 'store' | 'area_manager' | 'rom' | 'city';
-/** Drip ml → coffee weight text (1 L = 70 g). */
-const G = (ml: number) => formatGrams(dripTenths(ml));
+/** Drip coffee weight text. Drip totals below are kept in tenths of a gram, converted per item when read
+    (hot drip 1 L = 70 g, iced drip 3 L = 280 g). */
+const G = (tenths: number) => formatGrams(tenths);
 
 interface Row {
   key: string;
@@ -89,10 +90,11 @@ export function WastePanel({ stores, today, filterNote }: { stores: AdminStore[]
         g.batches += batches;
         if (!ml) continue;
         g.events += n;
-        if (slot === 'hot_drip:ethiopian') (g.eth += ml), (g.ethHot += ml);
-        if (slot === 'iced_drip:ethiopian') (g.eth += ml), (g.ethIced += ml);
-        if (slot === 'hot_drip:brazilian') (g.bra += ml), (g.braHot += ml);
-        if (slot === 'iced_drip:brazilian') (g.bra += ml), (g.braIced += ml);
+        const w = slotDripTenths(slot, ml); // coffee weight, tenths of a gram
+        if (slot === 'hot_drip:ethiopian') (g.eth += w), (g.ethHot += w);
+        if (slot === 'iced_drip:ethiopian') (g.eth += w), (g.ethIced += w);
+        if (slot === 'hot_drip:brazilian') (g.bra += w), (g.braHot += w);
+        if (slot === 'iced_drip:brazilian') (g.bra += w), (g.braIced += w);
       }
     }
     return [...groups.values()].sort((a, b) => b.eth + b.bra - (a.eth + a.bra) || a.label.localeCompare(b.label));
@@ -104,14 +106,14 @@ export function WastePanel({ stores, today, filterNote }: { stores: AdminStore[]
   );
   // espresso = thrown during calibration + bad shots thrown during service
   const esp = (r: { wg: number; sg: number }) => r.wg + r.sg;
-  const grams = (r: { eth: number; bra: number; wg: number; sg: number }) => dripTenths(r.eth) + dripTenths(r.bra) + esp(r);
+  const grams = (r: { eth: number; bra: number; wg: number; sg: number }) => r.eth + r.bra + esp(r);
   const max = Math.max(1, ...rows.map(grams));
   const withWaste = rows.filter((r) => r.eth + r.bra + r.w1 + r.w2 + r.s1 + r.s2 > 0);
   const storesWithWaste = groupBy === 'store' ? withWaste.length : rows.filter((r) => r.eth + r.bra > 0).reduce((a, r) => a + r.stores, 0);
 
   const exportXlsx = async () => {
     if (!data) return;
-    const g = (ml: number) => dripTenths(ml) / 10; // grams
+    const g = (tenths: number) => tenths / 10; // grams
     const groupName = groupBy === 'store' ? 'Store' : groupBy === 'rom' ? 'ROM' : groupBy === 'city' ? 'City' : 'Area manager';
     const kg = (grams: number) => (grams >= 1000 ? `${(grams / 1000).toFixed(2)} kg` : `${grams.toFixed(1)} g`);
     const top = withWaste.slice(0, 12);
@@ -165,7 +167,7 @@ export function WastePanel({ stores, today, filterNote }: { stores: AdminStore[]
         }),
       ],
       notes: [
-        'All waste is coffee weight. Drip: 1 L brewed = 70 g. Espresso: dose 1 = 18.8 g and dose 2 = 25.8 g per shot thrown, during calibration and (bad shots) during service.',
+        'All waste is coffee weight. Drip: hot 1 L brewed = 70 g, iced 3 L = 280 g. Espresso: dose 1 = 18.8 g and dose 2 = 25.8 g per shot thrown, during calibration and (bad shots) during service.',
         'Reset (voided) batches are excluded. Times are store time (Riyadh).',
       ],
       sheets: [
@@ -210,8 +212,8 @@ export function WastePanel({ stores, today, filterNote }: { stores: AdminStore[]
       </div>
 
       <div className="waste-totals">
-        <Total label="Ethiopian" ml={total.eth} hot={total.ethHot} iced={total.ethIced} tone="eth" loading={!data} />
-        <Total label="Brazilian" ml={total.bra} hot={total.braHot} iced={total.braIced} tone="bra" loading={!data} />
+        <Total label="Ethiopian" tenths={total.eth} hot={total.ethHot} iced={total.ethIced} tone="eth" loading={!data} />
+        <Total label="Brazilian" tenths={total.bra} hot={total.braHot} iced={total.braIced} tone="bra" loading={!data} />
         <div className="waste-total">
           <div className="waste-total-label">Total coffee wasted</div>
           <div className="waste-total-value num">{data ? formatGrams(grams(total)) : '–'}</div>
@@ -256,7 +258,7 @@ export function WastePanel({ stores, today, filterNote }: { stores: AdminStore[]
         <span><i className="dot-eth" /> Ethiopian</span>
         <span><i className="dot-bra" /> Brazilian</span>
         <span><i className="dot-esp" /> Espresso</span>
-        <span className="muted">All in coffee weight. Drip: 1 L brewed = 70 g. Espresso: dose 1 = 18.8 g, dose 2 = 25.8 g per shot thrown, in calibration and in service (svc). Reset batches are excluded.</span>
+        <span className="muted">All in coffee weight. Drip: hot 1 L brewed = 70 g, iced 3 L = 280 g. Espresso: dose 1 = 18.8 g, dose 2 = 25.8 g per shot thrown, in calibration and in service (svc). Reset batches are excluded.</span>
         {filterNote && <span className="status-chip" data-warn>Filtered: {filterNote}</span>}
       </div>
 
@@ -296,8 +298,8 @@ export function WastePanel({ stores, today, filterNote }: { stores: AdminStore[]
               <span className="num"><b>{formatGrams(grams(r))}</b></span>
               <span className="waste-bar-col">
                 <span className="waste-bar" style={{ width: `${(grams(r) / max) * 100}%` }}>
-                  <span className="seg-eth" style={{ flexGrow: dripTenths(r.eth) }} />
-                  <span className="seg-bra" style={{ flexGrow: dripTenths(r.bra) }} />
+                  <span className="seg-eth" style={{ flexGrow: r.eth }} />
+                  <span className="seg-bra" style={{ flexGrow: r.bra }} />
                   <span className="seg-esp" style={{ flexGrow: esp(r) }} />
                 </span>
               </span>
@@ -310,14 +312,14 @@ export function WastePanel({ stores, today, filterNote }: { stores: AdminStore[]
   );
 }
 
-function Total({ label, ml, hot, iced, tone, loading }: { label: string; ml: number; hot: number; iced: number; tone: 'eth' | 'bra'; loading: boolean }) {
+function Total({ label, tenths, hot, iced, tone, loading }: { label: string; tenths: number; hot: number; iced: number; tone: 'eth' | 'bra'; loading: boolean }) {
   return (
     <div className="waste-total" data-tone={tone}>
       <div className="waste-total-label">
         <i className={`dot-${tone}`} /> {label}
       </div>
       <div className="waste-total-value num">
-        {loading ? '–' : G(ml)}
+        {loading ? '–' : G(tenths)}
       </div>
       <div className="waste-total-sub num">
         Hot {G(hot)} · Iced {G(iced)}

@@ -60,12 +60,20 @@ export function stepDose(v: number, part: 'major' | 'minor', dir: 1 | -1): numbe
 
 /** Espresso shots thrown while calibrating (per dose). */
 export const MAX_THROWN = 50;
-/** Drip waste is recorded in millilitres of brewed coffee and reported as coffee weight: 1 L = 70 g. */
+/**
+ * Drip waste is recorded in millilitres of brewed coffee and reported as coffee weight.
+ * Hot drip: 70 g of coffee per litre. Iced drip is brewed stronger: 280 g for 3 litres.
+ */
 export const DRIP_G_PER_L = 70;
-/** Brewed drip (ml) → coffee weight in tenths of a gram. */
-export function dripTenths(ml: number): number {
-  return Math.round((ml * DRIP_G_PER_L) / 100);
+export const ICED_DRIP_G = { grams: 280, litres: 3 } as const;
+/** True for an iced drip item (slot 'iced_drip:…'). */
+export const isIcedSlot = (slot: string) => slot.startsWith('iced_drip');
+/** Brewed drip (ml) → coffee weight in tenths of a gram; iced drip uses the iced recipe. */
+export function dripTenths(ml: number, iced = false): number {
+  return iced ? Math.round((ml * ICED_DRIP_G.grams * 10) / (ICED_DRIP_G.litres * 1000)) : Math.round((ml * DRIP_G_PER_L) / 100);
 }
+/** Coffee weight (tenths of a gram) of drip thrown for one item (slot). */
+export const slotDripTenths = (slot: string, ml: number) => dripTenths(ml, isIcedSlot(slot));
 
 /** Coffee weight of one shot, in tenths of a gram (18.8 g and 25.8 g). */
 export const DOSE_TENTHS_G = { d1: 188, d2: 258 } as const;

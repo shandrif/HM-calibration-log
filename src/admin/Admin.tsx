@@ -202,7 +202,7 @@ export function Admin() {
                     </div>
                     <div className="store-meta">
                       <span>{st?.logs ?? 0} logs</span>
-                      <span>{formatGrams(dripTenths(st?.discarded_ml ?? 0))} drip discarded</span>
+                      <span>{formatGrams(dripTenths((st?.discarded_ml ?? 0) - (st?.discarded_iced_ml ?? 0)) + dripTenths(st?.discarded_iced_ml ?? 0, true))} drip discarded</span>
                       <span>{s.espresso_mode === 'single' ? '1 espresso machine' : '2 espresso machines'}</span>
                     </div>
                     <div className="btn-row">

@@ -1,5 +1,5 @@
 import type { Batch, Check, Down, StoreInfo } from '../../shared/config';
-import { formatDose, formatGrams, thrownTenths, dripTenths, tanksFor, fmtTds, fmtTenths, serviceTenths } from '../../shared/config';
+import { formatDose, formatGrams, thrownTenths, dripTenths, slotDripTenths, tanksFor, fmtTds, fmtTenths, serviceTenths } from '../../shared/config';
 import type { Strings } from '../lib/i18n';
 import { slotLabel } from '../lib/i18n';
 import { batchOutcome, discardByBean } from '../lib/board';
@@ -120,12 +120,12 @@ export function ReportPages({
                     </div>
                     <div className="pdf-bean-body">
                       <span className="pdf-bean-value">
-                        <Grams tenths={dripTenths(byBean[bean].hot + byBean[bean].iced)} lang={lang} />
+                        <Grams tenths={dripTenths(byBean[bean].hot) + dripTenths(byBean[bean].iced, true)} lang={lang} />
                       </span>
                       <span className="pdf-bean-split">
                         {t.hotShort} <b><Grams tenths={dripTenths(byBean[bean].hot)} lang={lang} /></b>
                         <i />
-                        {t.icedShort} <b><Grams tenths={dripTenths(byBean[bean].iced)} lang={lang} /></b>
+                        {t.icedShort} <b><Grams tenths={dripTenths(byBean[bean].iced, true)} lang={lang} /></b>
                       </span>
                     </div>
                   </div>
@@ -259,7 +259,7 @@ function Row({ t, b, all, now, tanks }: { t: Strings; b: Batch; all: Batch[]; no
       <span className="c-end" dir="ltr">{clock(b.x)}</span>
       <span className="c-disc" dir="ltr">
         {b.dl
-          ? `${b.dl / 1000} L · ${formatGrams(dripTenths(b.dl))}`
+          ? `${b.dl / 1000} L · ${formatGrams(slotDripTenths(b.s, b.dl))}`
           : [
               b.w1 || b.w2 ? `D1×${b.w1 ?? 0} D2×${b.w2 ?? 0} · ${formatGrams(b.wg ?? thrownTenths(b.w1, b.w2))}` : '',
               b.s1 || b.s2 ? `+${(b.s1 ?? 0) + (b.s2 ?? 0)} svc · ${formatGrams(serviceTenths(b))}` : '',

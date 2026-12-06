@@ -161,7 +161,7 @@ export interface AdminOverview {
   now: number;
   today: string;
   stores: AdminStore[];
-  stats: { id: number; logs: number; voided: number; discarded_ml: number; last_at: number | null; located?: number; away?: number; unlocated?: number }[];
+  stats: { id: number; logs: number; voided: number; discarded_ml: number; discarded_iced_ml?: number; last_at: number | null; located?: number; away?: number; unlocated?: number }[];
   usage: null | {
     at: number;
     day: string;

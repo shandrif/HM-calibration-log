@@ -941,6 +941,7 @@ app.get('/api/admin/overview', requireAdmin, async (c) => {
               SUM(CASE WHEN json_extract(j.value, '$.v') IS NULL THEN 1 ELSE 0 END) AS logs,
               SUM(CASE WHEN json_extract(j.value, '$.v') IS NOT NULL THEN 1 ELSE 0 END) AS voided,
               SUM(CASE WHEN json_extract(j.value, '$.v') IS NULL THEN COALESCE(json_extract(j.value, '$.dl'), 0) ELSE 0 END) AS discarded_ml,
+              SUM(CASE WHEN json_extract(j.value, '$.v') IS NULL AND json_extract(j.value, '$.s') LIKE 'iced_drip:%' THEN COALESCE(json_extract(j.value, '$.dl'), 0) ELSE 0 END) AS discarded_iced_ml,
               MAX(json_extract(j.value, '$.t')) AS last_at,
               SUM(CASE WHEN json_extract(j.value, '$.m') IS NOT NULL THEN 1 ELSE 0 END) AS located,
               SUM(CASE WHEN json_extract(j.value, '$.m') > COALESCE((SELECT radius_m FROM stores WHERE id = d.store_id), 500) + 100 THEN 1 ELSE 0 END) AS away,

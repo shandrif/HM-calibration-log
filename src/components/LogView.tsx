@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { EmptyArt } from './EmptyArt';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
-import { type Batch, type Check, type Down, type StoreInfo, serviceTenths, fmtTds, fmtTenths, formatDose, thrownTenths, slotsFor, dripTenths, tanksFor, tankList } from '../../shared/config';
+import { type Batch, type Check, type Down, type StoreInfo, serviceTenths, fmtTds, fmtTenths, formatDose, thrownTenths, slotsFor, dripTenths, slotDripTenths, tanksFor, tankList } from '../../shared/config';
 import { Grams } from './Grams';
 import { useI18n, slotLabel, type Strings } from '../lib/i18n';
 import { addDays, clock, dayKey, formatDay, nowMs, shortDuration } from '../lib/time';
@@ -161,14 +161,14 @@ export function LogView({
                 <i className={bean === 'ethiopian' ? 'dot-eth' : 'dot-bra'} /> {t[bean]}
               </div>
               <div className="bean-value num">
-                {batches ? <Grams tenths={dripTenths(byBean[bean].hot + byBean[bean].iced)} lang={lang} /> : '–'}
+                {batches ? <Grams tenths={dripTenths(byBean[bean].hot) + dripTenths(byBean[bean].iced, true)} lang={lang} /> : '–'}
               </div>
               <div className="bean-split num">
                 <span>
                   {t.hotShort} <b><Grams tenths={dripTenths(byBean[bean].hot)} lang={lang} /></b>
                 </span>
                 <span>
-                  {t.icedShort} <b><Grams tenths={dripTenths(byBean[bean].iced)} lang={lang} /></b>
+                  {t.icedShort} <b><Grams tenths={dripTenths(byBean[bean].iced, true)} lang={lang} /></b>
                 </span>
               </div>
             </div>
@@ -382,7 +382,7 @@ function LogSections({ batches, now, tanks }: { batches: Batch[]; now: number; t
                         )}
                         {!!b.dl && (
                           <span className="c-d-waste">
-                            <IconDrop /> <Grams tenths={dripTenths(b.dl)} lang={lang} />
+                            <IconDrop /> <Grams tenths={slotDripTenths(b.s, b.dl)} lang={lang} />
                           </span>
                         )}
                         {b.d1 == null && !b.dl && <span className="muted">—</span>}

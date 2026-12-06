@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import { DateRange, lastDays, type Range } from './DateRange';
 import { adminApi, type AdminStore, type BatchesResponse } from '../lib/api';
-import { formatDose, formatGrams, beanOf, dripTenths, thrownTenths, type BeanKey } from '../../shared/config';
+import { formatDose, formatGrams, beanOf, slotDripTenths, thrownTenths, type BeanKey } from '../../shared/config';
 import { Sheet } from '../components/Sheet';
 
 const BEAN_LABEL: Record<BeanKey, string> = { espresso: 'Espresso', ethiopian: 'Ethiopian', brazilian: 'Brazilian' };
@@ -49,8 +49,9 @@ interface BatchAgg {
   last: string;
 }
 
-/** Drip ml → coffee weight text (1 L = 70 g). */
-const G = (ml: number) => formatGrams(dripTenths(ml));
+/** Drip coffee weight text. The drip `ml*` totals here hold coffee weight in tenths of a gram, converted per item when read
+    (hot drip 1 L = 70 g, iced drip 3 L = 280 g). */
+const G = (tenths: number) => formatGrams(tenths);
 /** Average grinder setting rounded to the 5-step scale (6:33 → 6:35). */
 const avgDose = (sum: number, n: number) => (n ? formatDose(Math.round(sum / n / 5) * 5) : '–');
 
@@ -87,7 +88,8 @@ export function BatchesPanel({ stores, today }: { stores: AdminStore[]; today: s
           key,
           (a = { key, bn: r.bn, bean: b, stores: new Map(), logs: 0, hotLogs: 0, icedLogs: 0, ml: 0, mlHot: 0, mlIced: 0, discards: 0, w1: 0, w2: 0, wg: 0, s1: 0, s2: 0, espLogs: 0, sd1: 0, sd2: 0, mn1: null, mx1: null, mn2: null, mx2: null, first: r.first, last: r.last }),
         );
-      const [logs, ml, n, w1, w2, wg, sd1, sd2, s1 = 0, s2 = 0] = r.v;
+      const [logs, rawMl, n, w1, w2, wg, sd1, sd2, s1 = 0, s2 = 0] = r.v;
+      const ml = slotDripTenths(r.slot, rawMl); // drip thrown as coffee weight (tenths of a gram)
       a.logs += logs;
       a.ml += ml;
       a.discards += n;
@@ -129,7 +131,7 @@ export function BatchesPanel({ stores, today }: { stores: AdminStore[]; today: s
 
   const exportXlsx = async () => {
     if (!data) return;
-    const grams = (a: { bean: BeanKey; ml: number; wg: number }) => (a.bean === 'espresso' ? a.wg / 10 : dripTenths(a.ml) / 10);
+    const grams = (a: { bean: BeanKey; ml: number; wg: number }) => (a.bean === 'espresso' ? a.wg / 10 : a.ml / 10);
     const kg = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(2)} kg` : `${v.toFixed(1)} g`);
     const period = data.from === data.to ? data.from : `${data.from} → ${data.to}`;
     const byBean = (b: BeanKey) => batches.filter((a) => a.bean === b);
@@ -173,7 +175,7 @@ export function BatchesPanel({ stores, today }: { stores: AdminStore[]; today: s
         }),
       ],
       notes: [
-        'Waste is coffee weight: drip 1 L brewed = 70 g; espresso dose 1 = 18.8 g, dose 2 = 25.8 g per shot thrown (during calibration and bad shots during service).',
+        'Waste is coffee weight: drip hot 1 L brewed = 70 g, iced 3 L = 280 g; espresso dose 1 = 18.8 g, dose 2 = 25.8 g per shot thrown (during calibration and bad shots during service).',
         'Dose settings are the grinder settings logged at calibration (average rounded to the 5-step scale).',
         'Only calibrations with a batch number are included. Reset batches are excluded.',
       ],
@@ -232,7 +234,7 @@ export function BatchesPanel({ stores, today }: { stores: AdminStore[]; today: s
           rows: batches.flatMap((a) =>
             [...a.stores.values()].map((st) => {
               const s = storeById.get(st.sid);
-              const g = a.bean === 'espresso' ? st.wg / 10 : dripTenths(st.ml) / 10;
+              const g = a.bean === 'espresso' ? st.wg / 10 : st.ml / 10;
               return { bn: a.bn, bean: BEAN_LABEL[a.bean], store: s?.name ?? `#${st.sid}`, code: s?.code ?? '', city: s?.city ?? '', am: s?.area_manager ?? '', logs: st.logs, g, per: st.logs ? g / st.logs : 0, first: st.first, last: st.last };
             }),
           ),
@@ -262,7 +264,7 @@ export function BatchesPanel({ stores, today }: { stores: AdminStore[]; today: s
         </button>
       </div>
       <p className="muted small" style={{ marginTop: 0 }}>
-        Grouped by bean, highest waste per calibration first. Tap a batch to see each store. All waste in coffee weight (drip 1 L = 70 g). Espresso also shows the grinder settings used.
+        Grouped by bean, highest waste per calibration first. Tap a batch to see each store. All waste in coffee weight (drip: hot 1 L = 70 g, iced 3 L = 280 g). Espresso also shows the grinder settings used.
       </p>
 
       {!data ? (
@@ -302,7 +304,7 @@ export function BatchesPanel({ stores, today }: { stores: AdminStore[]; today: s
               <span className="num">{a.logs}</span>
               <span className="num">{a.bean === 'espresso' ? formatGrams(a.wg) : G(a.ml)}</span>
               <span className="num">
-                <b>{a.logs ? formatGrams(Math.round((a.bean === 'espresso' ? a.wg : dripTenths(a.ml)) / a.logs)) : '–'}</b>
+                <b>{a.logs ? formatGrams(Math.round((a.bean === 'espresso' ? a.wg : a.ml) / a.logs)) : '–'}</b>
               </span>
               <span className="num">{a.bean === 'espresso' ? `${avgDose(a.sd1, a.espLogs)} · ${avgDose(a.sd2, a.espLogs)}` : '—'}</span>
               <span className="num small muted">{a.first === a.last ? a.first.slice(5) : `${a.first.slice(5)} → ${a.last.slice(5)}`}</span>
@@ -326,7 +328,7 @@ export function BatchesPanel({ stores, today }: { stores: AdminStore[]; today: s
               ) : (
                 <>
                   <Kpi label="Discarded" value={G(open.ml)} sub={`Hot ${G(open.mlHot)} · Iced ${G(open.mlIced)}`} />
-                  <Kpi label="Per batch brewed" value={open.logs ? formatGrams(Math.round(dripTenths(open.ml) / open.logs)) : '–'} sub={`${open.discards} discards`} />
+                  <Kpi label="Per batch brewed" value={open.logs ? formatGrams(Math.round(open.ml / open.logs)) : '–'} sub={`${open.discards} discards`} />
                 </>
               )}
             </div>
@@ -359,7 +361,7 @@ export function BatchesPanel({ stores, today }: { stores: AdminStore[]; today: s
 
 function wastePer(a: BatchAgg) {
   if (!a.logs) return 0;
-  return (a.bean === 'espresso' ? a.wg : dripTenths(a.ml)) / a.logs;
+  return (a.bean === 'espresso' ? a.wg : a.ml) / a.logs;
 }
 
 function Kpi({ label, value, sub }: { label: string; value: string; sub?: string }) {
