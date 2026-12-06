@@ -3990,15 +3990,17 @@ button.batch-tr:hover {
   .main > div > .log-cq {
     height: 100%;
   }
+  /* only on the store's Log tab (.main): in the admin "Logs & PDF" panel the columns are not height-limited, and a
+     column set to contain overscroll swallowed the mouse wheel there, so the panel could not be scrolled */
   @container log (min-width: 900px) {
-    .logview {
+    .main .logview {
       height: 100%;
       align-items: stretch;
       /* one row exactly as tall as the screen, so each column scrolls instead of growing */
       grid-template-rows: minmax(0, 1fr);
     }
-    .log-side,
-    .log-main {
+    .main .log-side,
+    .main .log-main {
       min-height: 0;
       max-height: 100%;
       align-self: stretch;
