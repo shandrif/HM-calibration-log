@@ -26,3 +26,4 @@ export const IconPower = () => (<svg {...P}><path d="M12 3v8" /><path d="M6.3 6.
 export const IconSieve = () => (<svg {...P}><path d="M4 5h16l-8 15z" /><path d="M7 9h10M9.5 13h5" /></svg>);
 export const IconCheck = () => (<svg {...P}><path d="m5 12 5 5 9-10" /></svg>);
 export const IconCamera = () => (<svg {...P}><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13.5" r="3.5" /></svg>);
+export const IconChat = () => (<svg {...P}><path d="M4 20l1.4-4.2A8 8 0 1 1 8.6 19z" /><path d="M9 10.5h6M9 13.5h4" /></svg>);

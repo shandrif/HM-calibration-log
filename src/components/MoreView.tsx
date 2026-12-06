@@ -6,7 +6,10 @@ import { api } from '../lib/api';
 import { useI18n, fmt, slotLabel } from '../lib/i18n';
 import { Sheet } from './Sheet';
 import { testSound } from '../lib/sound';
-import { IconBell, IconGlobe, IconX, IconPlus } from './Icons';
+import { IconBell, IconGlobe, IconX, IconPlus, IconChat } from './Icons';
+
+/** Support WhatsApp number (international format, digits only) for the "Need help?" button. */
+const HELP_WHATSAPP = '966511270535';
 
 /** Where web push can work: Chrome/Edge/Samsung/Firefox, and iPhone/iPad only when opened from the Home Screen (iOS 16.4+). */
 function pushEnvironment() {
@@ -215,6 +218,21 @@ export function MoreView({
           <span className="muted small">{t.installHint}</span>
         </div>
       </section>
+
+      <a
+        className="card help-card"
+        href={`https://wa.me/${HELP_WHATSAPP}?text=${encodeURIComponent(fmt(t.needHelpMsg, { store: `${store.name} (${store.code})` }))}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <span className="help-icon" aria-hidden>
+          <IconChat />
+        </span>
+        <span className="help-text">
+          <b>{t.needHelp}</b>
+          <small>{t.needHelpHint}</small>
+        </span>
+      </a>
 
       <button className="btn btn-ghost btn-lg signout" onClick={onSignOut}>
         {t.signOut}

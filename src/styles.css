@@ -6760,3 +6760,43 @@ summary:focus-visible {
     font-size: 15px;
   }
 }
+
+/* "Need help?" in More: opens WhatsApp to support */
+.help-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  color: inherit;
+  text-decoration: none;
+}
+.help-card:active {
+  transform: scale(0.99);
+}
+.help-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  color: #fff;
+  background: #25a95a;
+}
+.help-icon svg {
+  width: 22px;
+  height: 22px;
+}
+.help-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.help-text b {
+  font-size: 16px;
+}
+.help-text small {
+  color: var(--muted);
+  font-size: 13px;
+}
