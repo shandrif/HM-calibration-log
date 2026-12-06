@@ -15,11 +15,14 @@ export function Sheet({
   dismissible?: boolean;
 }) {
   return (
-    <Drawer.Root open={open} onOpenChange={onOpenChange} dismissible={dismissible}>
+    // handleOnly: a sheet is swiped down only by its grab bar. Before, a press anywhere on the sheet could start a swipe,
+    // so a tap that moved a few pixels (a gloved finger) only nudged the sheet, the button never fired, and a longer
+    // nudge closed the sheet: the "Which tank?" taps that did nothing on the iPads.
+    <Drawer.Root open={open} onOpenChange={onOpenChange} dismissible={dismissible} handleOnly>
       <Drawer.Portal>
         <Drawer.Overlay className="sheet-overlay" />
         <Drawer.Content className="sheet" aria-describedby={undefined}>
-          <div className="sheet-handle" aria-hidden />
+          <Drawer.Handle className="sheet-handle" preventCycle aria-hidden />
           <Drawer.Title className="sheet-title">{title}</Drawer.Title>
           {children}
         </Drawer.Content>

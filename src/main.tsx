@@ -6,9 +6,12 @@ import '@fontsource/ibm-plex-sans-arabic/600.css';
 import '@fontsource/ibm-plex-sans-arabic/700.css';
 import './styles.css';
 import { App } from './App';
+import { installTapFix } from './lib/tapfix';
 
 // iOS Safari only shows :active (pressed) styles when the page listens for touches.
 document.addEventListener('touchstart', () => {}, { passive: true });
+// gloved taps that the browser would not turn into a click (see tapfix.ts)
+installTapFix();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

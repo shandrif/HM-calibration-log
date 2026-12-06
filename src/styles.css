@@ -5618,55 +5618,49 @@ button.batch-tr:hover {
 }
 
 /* reset a tank to 00:00 (asks to confirm first, so a stray tap does nothing).
-   Tanks sit in an even grid: one line per tank on wide tiles, name over time on narrow ones. */
+   Tanks sit in an even grid, name over time with the reset button beside them. No container query here: older iPad
+   Safari could shrink a size container to almost no width, which piled the tank names and times on top of each other. */
 .tile-tanks {
-  container-type: inline-size;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr));
   gap: 6px;
+  width: 100%;
+  align-self: stretch;
+  min-width: 0;
 }
 .tile-tanks li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: 'name btn' 'state btn';
+  grid-template-rows: auto auto;
   align-items: center;
   column-gap: 6px;
   row-gap: 0;
   padding: 5px 5px 5px 10px;
   min-width: 0;
+  min-height: 40px;
 }
 .tile-tanks li .tank-name {
-  grid-area: name;
+  grid-column: 1;
+  grid-row: 1;
   font-size: 12px;
   line-height: 1.2;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .tile-tanks li .tank-state {
-  grid-area: state;
+  grid-column: 1;
+  grid-row: 2;
   line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .tile-tanks li .tank-reset {
-  grid-area: btn;
+  grid-column: 2;
+  grid-row: 1 / span 2;
 }
 .tile-tanks li .tank-reset-gap {
   visibility: hidden;
   pointer-events: none;
-}
-@container (min-width: 500px) {
-  .tile-tanks li {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: 'name state btn';
-    column-gap: 8px;
-    padding: 4px 4px 4px 12px;
-    min-height: 36px;
-  }
-  .tile-tanks li .tank-name {
-    font-size: 13px;
-  }
-  .tile-tanks li .tank-state {
-    justify-self: end;
-  }
 }
 .tank-reset {
   flex: none;
@@ -6718,4 +6712,51 @@ summary:focus-visible {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 10px;
+}
+
+/* grab bar: the only place a sheet can be swiped down from, so it gets a big invisible touch area */
+.sheet-handle[data-vaul-handle] {
+  width: 44px;
+  height: 5px;
+  opacity: 1;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+  margin: 0 auto 12px;
+  touch-action: none;
+}
+.sheet-handle [data-vaul-handle-hitarea] {
+  position: absolute;
+  left: -60px;
+  right: -60px;
+  top: -18px;
+  bottom: -18px;
+  width: auto;
+  height: auto;
+  transform: none;
+}
+
+/* small phones (iPhone SE, 320–380 px): three bag cards are too narrow for an icon and the bean name, and the alarm
+   title needs two lines rather than being cut off */
+@media (max-width: 380px) {
+  .bag-row {
+    gap: 6px;
+  }
+  .bag {
+    padding: 10px 8px;
+  }
+  .bag-perf {
+    margin: 0 -8px;
+  }
+  .bag-icon,
+  .bag-top > svg {
+    display: none;
+  }
+  .bag-name {
+    font-size: 12px;
+    letter-spacing: -0.01em;
+  }
+  .alarm-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 15px;
+  }
 }
