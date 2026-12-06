@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, batchCodeDay, canScanBag, dripTenths, isIcedSlot, tanksFor, tankList } from '../shared/config';
+import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, batchCodeDay, canScanBag, dripTenths, isIcedSlot, espressoLifeH, tanksFor, tankList } from '../shared/config';
 import { api, ApiError } from './lib/api';
 import { useI18n, fmt, slotLabel } from './lib/i18n';
 import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration, addDays, formatDay } from './lib/time';
@@ -625,7 +625,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
 
   // ---------------------------------------------------------------- render
   const groups: { key: 'espresso' | 'hot_drip' | 'iced_drip'; every: string }[] = [
-    { key: 'espresso', every: t.every3h },
+    { key: 'espresso', every: espressoLifeH(store.code) === 6 ? t.every6h : t.every3h },
     { key: 'hot_drip', every: t.every30m },
     { key: 'iced_drip', every: t.every1h },
   ];

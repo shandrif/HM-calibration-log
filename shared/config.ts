@@ -37,6 +37,11 @@ export function slotsFor(mode: EspressoMode): SlotDef[] {
   return [...espresso, ...drip('hot_drip', 30 * M), ...drip('iced_drip', 60 * M)];
 }
 
+/** Stores whose espresso calibration lasts longer than the usual 3 hours (store code → hours). */
+export const ESPRESSO_LIFE_H: Record<string, number> = { RIY013: 6 };
+/** How long one espresso calibration lasts at this store. */
+export const espressoLifeH = (code: string) => ESPRESSO_LIFE_H[code.toUpperCase()] ?? 3;
+
 export const ALL_SLOTS: SlotDef[] = [...slotsFor('pair'), ...slotsFor('single').filter((s) => s.slot === 'espresso')];
 
 export function slotDef(slot: string): SlotDef | undefined {

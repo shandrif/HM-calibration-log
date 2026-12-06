@@ -7,6 +7,7 @@ import {
   type StateResponse,
   type EspressoMode,
   slotDef,
+  espressoLifeH,
   isValidDose,
   isValidDiscard,
   isValidThrown,
@@ -454,7 +455,7 @@ app.post('/api/batches', requireStore, async (c) => {
   const now = Date.now();
   const ready = now + def.brewMs;
   const fast = def.station === 'hot_drip' && (c.env.FAST_HOT_DRIP_STORES ?? '').split(',').map((x) => x.trim().toUpperCase()).includes(store.code.toUpperCase());
-  const batch: Batch = { id: randomId(), s: def.slot, t: now, r: ready, x: ready + (fast ? 4 * 60 * 1000 : def.lifeMs), n: staff };
+  const batch: Batch = { id: randomId(), s: def.slot, t: now, r: ready, x: ready + (fast ? 4 * 60 * 1000 : def.kind === 'espresso' ? espressoLifeH(store.code) * 3600 * 1000 : def.lifeMs), n: staff };
   if (def.kind === 'espresso') {
     batch.d1 = body.d1;
     batch.d2 = body.d2;
