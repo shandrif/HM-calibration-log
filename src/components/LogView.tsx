@@ -264,6 +264,8 @@ function LastCalibrations({ store, batches, day, isToday, now }: { store: StoreI
             const sv = slotView(def, batches, now, tankList(store.tanks, def.slot));
             const v = sv.tanks.find((x) => x.tank === tank) ?? sv;
             status = { key: v.phase, label: v.phase === 'brewing' ? t.brewing : v.phase === 'soon' ? t.soon : v.phase === 'expired' ? t.expired : v.phase === 'none' ? '—' : t.freshStatus };
+            // nothing running because staff emptied the tank (Reset tank) or reset the espresso: say so, not a bare dash
+            if (v.phase === 'none' && last.e) status = { key: 'emptied', label: def.kind === 'espresso' ? t.wasReset : t.emptied };
           } else {
             const o = batchOutcome(last, batches, now);
             status = { key: o === 'expired' ? 'expired' : 'done', label: o === 'expired' ? t.timeUp : t.done };
