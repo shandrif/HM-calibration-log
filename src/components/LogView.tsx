@@ -298,37 +298,43 @@ function LastCalibrations({ store, batches, day, isToday, now }: { store: StoreI
 
 // ---------------------------------------------------------------- full log, grouped by station
 
-type StationKey = 'espresso' | 'hot_drip' | 'iced_drip';
+type LogFilter = 'espresso' | 'ethiopian' | 'brazilian';
 
 const showTank = (tanks: StoreInfo['tanks'], b: Batch) => b.s.includes('_drip') && (tanksFor(tanks, b.s) > 1 || tankOf(b) > 1);
 
 function LogSections({ batches, now, tanks }: { batches: Batch[]; now: number; tanks: StoreInfo['tanks'] }) {
   const { t, lang } = useI18n();
-  const [filter, setFilter] = useState<'all' | StationKey>('all');
+  const [filter, setFilter] = useState<'all' | LogFilter>('all');
   const latestIds = new Set<string>();
   const seen = new Set<string>();
   // the newest batch of every item *and tank* is the one still being served
   for (const b of batches) if (!b.v && !seen.has(b.s + '#' + tankOf(b))) (seen.add(b.s + '#' + tankOf(b)), latestIds.add(b.id));
-  const groups: StationKey[] = ['espresso', 'hot_drip', 'iced_drip'];
+  // one log per calibration: espresso first, then each bean with its hot and iced drip next to each other
+  const order = ['espresso', 'espresso_hot', 'espresso_cold', 'hot_drip:ethiopian', 'iced_drip:ethiopian', 'hot_drip:brazilian', 'iced_drip:brazilian'];
+  const familyOf = (slot: string): LogFilter => (slot.startsWith('espresso') ? 'espresso' : (slot.split(':')[1] as LogFilter));
+  const filters: LogFilter[] = ['espresso', 'ethiopian', 'brazilian'];
   return (
     <div className="log-sections">
       <div className="segmented log-filter" role="tablist">
-        {(['all', ...groups] as const).map((k) => (
+        {(['all', ...filters] as const).map((k) => (
           <button key={k} role="tab" aria-selected={filter === k} data-active={filter === k || undefined} onClick={() => setFilter(k)}>
             {k === 'all' ? t.all : t[k]}
           </button>
         ))}
       </div>
-      {groups
-        .filter((g) => filter === 'all' || filter === g)
-        .map((g) => {
-          const rows = batches.filter((b) => STATION_OF(b.s) === g);
+      {order
+        .filter((slot) => filter === 'all' || familyOf(slot) === filter)
+        .map((slot) => {
+          const rows = batches.filter((b) => b.s === slot);
           if (!rows.length) return null;
+          const g = STATION_OF(slot);
+          const l = slotLabel(t, slot);
+          const title = slot.startsWith('espresso') ? (slot === 'espresso' ? t.espresso : `${t.espresso} · ${l.item}`) : `${l.item} · ${l.group}`;
           return (
-            <section className="log-group" key={g} data-station={g}>
+            <section className="log-group" key={slot} data-station={g}>
               <h3 className="log-group-head">
                 <i className={`st-dot st-${g}`} />
-                {t[g]}
+                {title}
                 <span className="log-count num">{rows.filter((r) => !r.v).length}</span>
               </h3>
               <div className="log-table" role="table">
