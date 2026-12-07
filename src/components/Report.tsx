@@ -17,15 +17,17 @@ const PAGE_ROWS = 30;
 type Line = { kind: 'section'; title: string; count: number } | { kind: 'row'; b: Batch } | { kind: 'check'; c: Check; retest: boolean } | { kind: 'checkHead' } | { kind: 'downHead' } | { kind: 'down'; d: Down };
 
 export function buildLines(t: Strings, batches: Batch[], checks: Check[] = [], downs: Down[] = []): Line[] {
-  const groups: [string, string[]][] = [
-    [t.espresso, ['espresso_hot', 'espresso_cold', 'espresso']],
-    [t.hot_drip, ['hot_drip:ethiopian', 'hot_drip:brazilian']],
-    [t.iced_drip, ['iced_drip:ethiopian', 'iced_drip:brazilian']],
-  ];
+  // one section per calibration, in the same order as the Log screen
+  const title = (slot: string) => {
+    const l = slotLabel(t, slot);
+    return slot === 'espresso' ? t.espresso : slot.startsWith('espresso') ? `${t.espresso} · ${l.item}` : `${l.item} · ${l.group}`;
+  };
+  const espresso = ['espresso', 'espresso_hot', 'espresso_cold'].filter((s) => batches.some((b) => b.s === s));
+  const order = [...(espresso.length ? espresso : ['espresso']), 'hot_drip:ethiopian', 'iced_drip:ethiopian', 'hot_drip:brazilian', 'iced_drip:brazilian'];
   const lines: Line[] = [];
-  for (const [title, slots] of groups) {
-    const rows = batches.filter((b) => slots.includes(b.s)).sort((a, b) => a.t - b.t);
-    lines.push({ kind: 'section', title, count: rows.filter((r) => !r.v).length });
+  for (const slot of order) {
+    const rows = batches.filter((b) => b.s === slot).sort((a, b) => a.t - b.t);
+    lines.push({ kind: 'section', title: title(slot), count: rows.filter((r) => !r.v).length });
     rows.forEach((b) => lines.push({ kind: 'row', b }));
   }
   if (checks.length) {
