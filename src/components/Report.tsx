@@ -26,7 +26,7 @@ export function buildLines(t: Strings, batches: Batch[], checks: Check[] = [], d
   const order = [...(espresso.length ? espresso : ['espresso']), 'hot_drip:ethiopian', 'iced_drip:ethiopian', 'hot_drip:brazilian', 'iced_drip:brazilian'];
   const lines: Line[] = [];
   for (const slot of order) {
-    const rows = batches.filter((b) => b.s === slot).sort((a, b) => a.t - b.t);
+    const rows = batches.filter((b) => b.s === slot).sort((a, b) => b.t - a.t); // newest on top
     lines.push({ kind: 'section', title: title(slot), count: rows.filter((r) => !r.v).length });
     rows.forEach((b) => lines.push({ kind: 'row', b }));
   }
@@ -34,16 +34,19 @@ export function buildLines(t: Strings, batches: Batch[], checks: Check[] = [], d
     const rows = [...checks].sort((a, b) => a.at - b.at);
     lines.push({ kind: 'section', title: t.gcLogTitle, count: new Set(rows.map((c) => c.sh + c.b)).size });
     lines.push({ kind: 'checkHead' });
+    // a retest is any check after the first one for the same shift and bean; list newest on top
     const seen = new Set<string>();
+    const checkLines: Line[] = [];
     for (const c of rows) {
-      lines.push({ kind: 'check', c, retest: seen.has(c.sh + c.b) });
+      checkLines.push({ kind: 'check', c, retest: seen.has(c.sh + c.b) });
       seen.add(c.sh + c.b);
     }
+    lines.push(...checkLines.reverse());
   }
   if (downs.length) {
     lines.push({ kind: 'section', title: t.machineOff, count: downs.length });
     lines.push({ kind: 'downHead' });
-    [...downs].sort((a, b) => a.off - b.off).forEach((d) => lines.push({ kind: 'down', d }));
+    [...downs].sort((a, b) => b.off - a.off).forEach((d) => lines.push({ kind: 'down', d }));
   }
   return lines;
 }
