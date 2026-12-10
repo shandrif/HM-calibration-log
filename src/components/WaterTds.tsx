@@ -1,52 +1,36 @@
 import { useEffect, useState } from 'react';
 import { type Water, WATER_PPM, waterResult } from '../../shared/config';
 import { useI18n } from '../lib/i18n';
-import { clock } from '../lib/time';
 import { Sheet } from './Sheet';
 import { IconCheck, IconMinus, IconPlus, IconX } from './Icons';
 
 // Daily water TDS reading (ppm). Test stores only until the stores have meters.
 
-/** Board card: today's reading, or a prompt to take it. */
-export function WaterCard({ water, onStart }: { water: Water[]; onStart: () => void }) {
+/** One cell in the board's check card: today's reading, or a prompt to take it. */
+export function WaterCell({ water, onStart }: { water: Water[]; onStart: () => void }) {
   const { t } = useI18n();
   const last = water[water.length - 1];
   const res = last ? waterResult(last.ppm) : null;
   const state = !last ? 'due' : res === 'ok' ? 'passed' : 'failed';
   return (
-    <section className="grind-card water-card" data-state={state} aria-label={t.waterTds}>
-      <div className="grind-head">
-        <span className="grind-icon" aria-hidden>
-          <IconDropTds />
-        </span>
-        <div className="grind-title">
-          <b>{t.waterTds}</b>
-          <span className="muted num">
-            {t.waterToday} · <bdi dir="ltr">{WATER_PPM.min}–{WATER_PPM.max} ppm</bdi>
-          </span>
-        </div>
-      </div>
-      <div className="grind-beans">
-        <button type="button" className="grind-bean" data-state={state} onClick={onStart}>
-          <span className="grind-bean-name">
-            {last ? (
-              <>
-                <span className="num" dir="ltr">{last.ppm} ppm</span>
-              </>
-            ) : (
-              t.waterNotYet
-            )}
-          </span>
-          <span className="grind-bean-state">
-            {res === 'ok' && <IconCheck />}
-            {res && res !== 'ok' && <IconX />}
-            {!last ? t.gcDue : res === 'ok' ? t.waterOk : res === 'low' ? t.waterLow : t.waterHigh}
-            {last && <span className="num muted"> · {clock(last.at)}</span>}
-          </span>
-          {state !== 'passed' && <span className="grind-go">{last ? t.gcRetest : t.waterEnter}</span>}
-        </button>
-      </div>
-    </section>
+    <button type="button" className="grind-bean water-cell" data-state={state} onClick={onStart}>
+      <span className="water-drop" aria-hidden>
+        <IconDropTds />
+      </span>
+      <span className="grind-bean-name">{t.waterTds}</span>
+      <span className="grind-bean-state">
+        {res === 'ok' && <IconCheck />}
+        {res && res !== 'ok' && <IconX />}
+        {last ? (
+          <bdi className="num" dir="ltr" title={res === 'ok' ? t.waterOk : res === 'low' ? t.waterLow : t.waterHigh}>
+            {last.ppm} ppm
+          </bdi>
+        ) : (
+          <span>{t.waterDueToday}</span>
+        )}
+      </span>
+      {state !== 'passed' && <span className="grind-go">{last ? t.gcRetest : t.waterEnter}</span>}
+    </button>
   );
 }
 
@@ -176,9 +160,8 @@ export function WaterSheet({
 
 function IconDropTds() {
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M12 3.5c3 3.6 5.5 6.8 5.5 10a5.5 5.5 0 0 1-11 0c0-3.2 2.5-6.4 5.5-10Z" />
-      <path d="M9.5 14.5h5M12 12v5" />
     </svg>
   );
 }

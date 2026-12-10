@@ -6803,6 +6803,36 @@ summary:focus-visible {
   font-size: 13px;
 }
 
+/* Water TDS: third cell of the board's check card (test stores) */
+.grind-beans[data-cells='3'] {
+  flex-basis: 560px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.water-drop {
+  grid-area: dot;
+  display: grid;
+  place-items: center;
+  width: 10px;
+  color: var(--teal-deep);
+}
+.water-drop svg {
+  width: 14px;
+  height: 14px;
+}
+.water-cell[data-state='failed'] .water-drop {
+  color: var(--red);
+}
+@media (max-width: 899px) {
+  .grind-beans[data-cells='3'] {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 599px) {
+  .grind-beans[data-cells='3'] {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Water TDS (admin, testing) */
 .wt-tag {
   margin-inline-start: 8px;

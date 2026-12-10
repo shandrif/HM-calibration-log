@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   type Bean,
@@ -31,7 +31,7 @@ export function beanStatus(checks: Check[], bean: Bean, now: number): { status: 
 
 // ---------------------------------------------------------------- board card
 
-export function GrindCard({ checks, now, beans = GRIND_BEANS, onStart }: { checks: Check[]; now: number; beans?: Bean[]; onStart: (bean: Bean) => void }) {
+export function GrindCard({ checks, now, beans = GRIND_BEANS, onStart, extra }: { checks: Check[]; now: number; beans?: Bean[]; onStart: (bean: Bean) => void; extra?: ReactNode }) {
   const { t } = useI18n();
   const cur = shiftOf(now, TZ_OFFSET_MIN);
   const rows = beans.map((b) => ({ bean: b, ...beanStatus(checks, b, now) }));
@@ -50,13 +50,13 @@ export function GrindCard({ checks, now, beans = GRIND_BEANS, onStart }: { check
           <IconSieve />
         </span>
         <div className="grind-title">
-          <b>{t.grindCheck}</b>
+          <b>{extra ? t.qualityChecks : t.grindCheck}</b>
           <span className="muted">
             {cur.sh === 'm' ? t.shiftM : t.shiftE} · <span className="num">{cur.sh === 'm' ? t.shiftHoursM : t.shiftHoursE}</span>
           </span>
         </div>
       </div>
-      <div className="grind-beans">
+      <div className="grind-beans" data-cells={rows.length + (extra ? 1 : 0)}>
         {rows.map((r) => (
           <button key={r.bean} className="grind-bean" data-state={r.status} onClick={() => onStart(r.bean)}>
             <span className={`grind-dot bean-${r.bean}`} aria-hidden />
@@ -70,6 +70,7 @@ export function GrindCard({ checks, now, beans = GRIND_BEANS, onStart }: { check
             {r.status !== 'passed' && <span className="grind-go">{r.status === 'failed' ? t.gcRetest : t.gcStart}</span>}
           </button>
         ))}
+        {extra}
       </div>
     </section>
   );

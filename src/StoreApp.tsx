@@ -21,7 +21,7 @@ import { IconBoard, IconLog, IconMore, IconBell, IconPlus, IconUser, IconMinus, 
 import { LoginView } from './components/LoginView';
 import { LogView } from './components/LogView';
 import { GrindCard, GrindSheet, type CheckInput } from './components/GrindCheck';
-import { WaterCard, WaterSheet } from './components/WaterTds';
+import { WaterCell, WaterSheet } from './components/WaterTds';
 import { MoreView, VOICE_TEST_STORE } from './components/MoreView';
 import MeniscusTabBar from './components/MeniscusTabBar';
 
@@ -745,9 +745,9 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, water,
                   now={now}
                   beans={GRIND_BEANS.filter((b) => !beanUnused(store.na, b, store.espresso_mode))}
                   onStart={(bean) => setGrindSheet({ bean })}
+                  extra={water && <WaterCell water={water.filter((w) => w.d === shiftOf(now, TZ_OFFSET_MIN).day)} onStart={() => setWaterSheet(true)} />}
                 />
               )}
-              {water && <WaterCard water={water.filter((w) => w.d === shiftOf(now, TZ_OFFSET_MIN).day)} onStart={() => setWaterSheet(true)} />}
               <div className="board">
                 {groups.map((g, gi) => {
                   const vs = views.filter((v) => v.def.group === g.key);
