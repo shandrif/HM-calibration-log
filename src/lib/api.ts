@@ -1,4 +1,4 @@
-import type { BeanKey, Batch, Check, Down, ShiftKey, StateResponse, StoreInfo, Tanks } from '../../shared/config';
+import type { BeanKey, Batch, Check, Down, ShiftKey, StateResponse, StoreInfo, Tanks, Water } from '../../shared/config';
 
 export class ApiError extends Error {
   constructor(
@@ -75,6 +75,7 @@ export const api = {
   log: (day: string) => req<LogResponse>('GET', `/api/log?day=${day}`),
   saveCheck: (body: { sh: ShiftKey; bean: string; top: number; mid: number; base: number; tds: number; staff: string; fix: Fix }) =>
     req<{ now: number; check: Check }>('POST', '/api/checks', body),
+  saveWater: (ppm: number, staff: string) => req<{ now: number; water: Water }>('POST', '/api/water', { ppm, staff }),
   shots: (id: string, day: string, d1: number, d2: number) => req<{ now: number; batch: Batch }>('POST', `/api/batches/${id}/shots`, { day, d1, d2 }),
   machineOff: (slot: string, staff: string, fix: Fix) => req<{ now: number; down: Down }>('POST', '/api/downtime', { slot, staff, fix }),
   machineOn: (id: string, staff: string, fix: Fix) => req<{ now: number; down: Down }>('POST', `/api/downtime/${id}/on`, { staff, fix }),
@@ -91,6 +92,8 @@ export const adminApi = {
   createStore: (s: StoreBody & { pin: string }) => req<{ id: number }>('POST', '/api/admin/stores', s),
   updateStore: (id: number, s: StoreBody & { pin?: string }) => req('PUT', `/api/admin/stores/${id}`, s),
   log: (store: number, day: string) => req<LogResponse>('GET', `/api/admin/log?store=${store}&day=${day}`),
+  water: (from: string, to: string) =>
+    req<{ from: string; to: string; today: string; rows: { sid: number; day: string; ppm: number; by: string; at: number }[] }>('GET', `/api/admin/water?from=${from}&to=${to}`),
   checks: (from: string, to: string) => req<ChecksResponse>('GET', `/api/admin/checks?from=${from}&to=${to}`),
   logDays: (store: number) => req<{ days: Record<string, number> }>('GET', `/api/admin/log/days?store=${store}`),
   refreshUsage: () => req('POST', '/api/admin/usage/refresh'),

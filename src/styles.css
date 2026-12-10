@@ -6802,3 +6802,78 @@ summary:focus-visible {
   color: var(--muted);
   font-size: 13px;
 }
+
+/* Water TDS (admin, testing) */
+.wt-tag {
+  margin-inline-start: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tan) 30%, transparent);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+.wt-table {
+  display: flex;
+  flex-direction: column;
+  margin-top: 12px;
+  overflow-x: auto;
+}
+.wt-tr {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.3fr) minmax(300px, 3fr) 70px 90px minmax(180px, 1.6fr);
+  gap: 12px;
+  align-items: center;
+  padding: 10px 4px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  min-width: 860px;
+}
+.wt-head {
+  border-top: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.wt-tr [data-bad] {
+  color: var(--red);
+  font-weight: 600;
+}
+.wt-days {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.wt-day {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 40px;
+  padding: 3px 4px;
+  border-radius: 8px;
+  background: var(--line);
+  font-size: 12px;
+  line-height: 1.2;
+}
+.wt-day small {
+  font-size: 10px;
+  color: var(--muted);
+}
+.wt-day[data-res='ok'] {
+  background: color-mix(in srgb, var(--teal) 35%, transparent);
+}
+.wt-day[data-res='low'],
+.wt-day[data-res='high'] {
+  background: color-mix(in srgb, var(--red) 22%, transparent);
+  color: var(--red-deep);
+}
+.wt-day[data-res='missed'] {
+  background: transparent;
+  outline: 1px dashed color-mix(in srgb, var(--red) 50%, transparent);
+}
+.wt-status {
+  font-size: 13px;
+  color: var(--teal-deep);
+  font-weight: 600;
+}

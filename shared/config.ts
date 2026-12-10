@@ -42,6 +42,24 @@ export const ESPRESSO_LIFE_H: Record<string, number> = { RIY013: 6 };
 /** How long one espresso calibration lasts at this store. */
 export const espressoLifeH = (code: string) => ESPRESSO_LIFE_H[code.toUpperCase()] ?? 3;
 
+/** Daily water TDS reading. Only these stores see it while the stores have no meters yet (testing). */
+export const WATER_TDS_STORES: string[] = ['RIY002'];
+export const canWaterTds = (code: string) => WATER_TDS_STORES.includes(code.toUpperCase());
+/** Good water for coffee: 100–200 ppm. */
+export const WATER_PPM = { min: 100, max: 200 } as const;
+export type WaterResult = 'low' | 'ok' | 'high';
+export const waterResult = (ppm: number): WaterResult => (ppm < WATER_PPM.min ? 'low' : ppm > WATER_PPM.max ? 'high' : 'ok');
+/** A meter reading the app accepts at all (anything else is a typing mistake). */
+export const isValidPpm = (ppm: unknown): ppm is number => typeof ppm === 'number' && Number.isInteger(ppm) && ppm >= 0 && ppm <= 999;
+/** One water TDS reading. */
+export interface Water {
+  id: string;
+  d: string; // store day
+  ppm: number;
+  n: string; // staff
+  at: number;
+}
+
 export const ALL_SLOTS: SlotDef[] = [...slotsFor('pair'), ...slotsFor('single').filter((s) => s.slot === 'espresso')];
 
 export function slotDef(slot: string): SlotDef | undefined {
@@ -373,6 +391,7 @@ export interface StateResponse {
   checks: Check[]; // grind & TDS checks for the current and previous shift day
   due?: Bean[]; // beans whose check for the current shift is overdue
   downs: Down[]; // machine off periods: still open, plus today's and yesterday's
+  water?: Water[]; // today's water TDS readings (test stores only)
   vapid: string;
 }
 

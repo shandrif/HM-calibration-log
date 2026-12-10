@@ -8,6 +8,10 @@ import {
   type EspressoMode,
   slotDef,
   espressoLifeH,
+  canWaterTds,
+  isValidPpm,
+  waterResult,
+  type Water,
   isValidDose,
   isValidDiscard,
   isValidThrown,
@@ -414,13 +418,19 @@ app.get('/api/state', requireStore, async (c) => {
   const now = Date.now();
   const sd = shiftOf(now, tz(c.env)).day;
   const days = todayAndYesterday(c.env, now);
-  const [batches, checks, downs] = await Promise.all([boardBatches(c.env, store.id, days[0], days[1], now), checksFor(c.env, store.id, [sd, prevDayKey(sd)]), downsFor(c.env, store.id, days)]);
+  const [batches, checks, downs, water] = await Promise.all([
+    boardBatches(c.env, store.id, days[0], days[1], now),
+    checksFor(c.env, store.id, [sd, prevDayKey(sd)]),
+    downsFor(c.env, store.id, days),
+    canWaterTds(store.code) ? waterFor(c.env, store.id, sd) : Promise.resolve(undefined),
+  ]);
   return c.json({
     now,
     store: storeInfo(store),
     batches,
     checks,
     downs,
+    ...(water ? { water } : {}),
     due: overdueBeans(checks, now, tz(c.env), checkBeans(store)),
     vapid: c.env.VAPID_PUBLIC_KEY || '',
   } satisfies StateResponse);
@@ -845,6 +855,32 @@ app.post('/api/checks', requireStore, async (c) => {
   return c.json({ now, check });
 });
 
+// ---------------------------------------------------------------- daily water TDS (test stores only for now)
+
+type WaterRow = { id: string; day: string; ppm: number; by: string; at: number };
+async function waterFor(env: Env, storeId: number, day: string): Promise<Water[]> {
+  const { results } = await env.DB.prepare('SELECT id, day, ppm, by, at FROM water_tds WHERE store_id = ?1 AND day = ?2 ORDER BY at')
+    .bind(storeId, day)
+    .all<WaterRow>();
+  return results.map((r) => ({ id: r.id, d: r.day, ppm: r.ppm, n: r.by, at: r.at }));
+}
+
+/** Save one water TDS reading (ppm): one row written. */
+app.post('/api/water', requireStore, async (c) => {
+  const store = c.get('store');
+  if (!canWaterTds(store.code)) return err(c, 403, 'not_enabled');
+  const body = await readBody<{ ppm?: number; staff?: string }>(c);
+  if (!isValidPpm(body.ppm)) return err(c, 400, 'bad_ppm');
+  const staff = String(body.staff ?? '').trim().slice(0, 40);
+  if (!staff) return err(c, 400, 'no_staff');
+  const now = Date.now();
+  const w: Water = { id: randomId(), d: shiftOf(now, tz(c.env)).day, ppm: body.ppm, n: staff, at: now };
+  await c.env.DB.prepare('INSERT INTO water_tds (id, store_id, day, ppm, by, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
+    .bind(w.id, store.id, w.d, w.ppm, staff, now)
+    .run();
+  return c.json({ now, water: w, result: waterResult(w.ppm) });
+});
+
 app.post('/api/push/subscribe', requireStore, async (c) => {
   const store = c.get('store');
   const b = await readBody<{ endpoint?: string; keys?: { p256dh?: string; auth?: string } }>(c);
@@ -1184,6 +1220,18 @@ app.get('/api/admin/checks', requireAdmin, async (c) => {
   return c.json({ from, to, today, expected, rows: results });
 });
 
+/** Water TDS over a range of days: every reading, newest first (small: one or two a day per test store). */
+app.get('/api/admin/water', requireAdmin, async (c) => {
+  const today = shiftOf(Date.now(), tz(c.env)).day;
+  const from = c.req.query('from') ?? today;
+  const to = c.req.query('to') ?? today;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) return err(c, 400, 'bad_range');
+  const { results } = await c.env.DB.prepare('SELECT store_id AS sid, day, ppm, by, at FROM water_tds WHERE day >= ?1 AND day <= ?2 ORDER BY at DESC LIMIT 5000')
+    .bind(from, to)
+    .all<{ sid: number; day: string; ppm: number; by: string; at: number }>();
+  return c.json({ from, to, today, rows: results });
+});
+
 /** Results per bean batch over a range of days (max 92): one entry per store / batch / slot. */
 app.get('/api/admin/batches', requireAdmin, async (c) => {
   const today = dayKey(Date.now(), tz(c.env));
@@ -1455,6 +1503,12 @@ async function nightly(env: Env) {
     env.DB.prepare('DELETE FROM checks WHERE sd < ?1').bind(cutoff),
     env.DB.prepare('DELETE FROM downtime WHERE day < ?1 AND on_at IS NOT NULL').bind(cutoff),
   ]);
+  // water TDS readings (kept apart: a failure here must not stop the rest of the clean-up)
+  try {
+    await env.DB.prepare('DELETE FROM water_tds WHERE day < ?1').bind(cutoff).run();
+  } catch {
+    /* table not created yet */
+  }
   // sign-in and scan counters older than two days are no longer needed (kept apart: the table may not exist yet)
   try {
     await env.DB.prepare('DELETE FROM login_guard WHERE updated_at < ?1 AND locked_until < ?2').bind(now - 2 * 24 * 3600 * 1000, now).run();

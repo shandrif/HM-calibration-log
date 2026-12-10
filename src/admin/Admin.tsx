@@ -11,6 +11,7 @@ import { setServerNow, shortDuration } from '../lib/time';
 import type { StoreInfo } from '../../shared/config';
 import { WastePanel } from './Waste';
 import { ChecksPanel } from './Checks';
+import { WaterPanel } from './Water';
 import { formatGrams, dripTenths, tankList, packTanks, type Tanks, MAX_TANKS } from '../../shared/config';
 import { BatchesPanel } from './Batches';
 
@@ -22,7 +23,7 @@ export function Admin() {
   const [edit, setEdit] = useState<Partial<AdminStore> | null>(null);
   const [viewing, setViewing] = useState<AdminStore | null>(null);
   const [q, setQ] = useState('');
-  const [tab, setTab] = useState<'stores' | 'waste' | 'batches' | 'checks'>('stores');
+  const [tab, setTab] = useState<'stores' | 'waste' | 'batches' | 'checks' | 'water'>('stores');
   const [filter, setFilter] = useState({ city: '', rom: '', area_manager: '' });
   const [pinList, setPinList] = useState<{ code: string; name: string; pin: string }[] | null>(null);
 
@@ -108,9 +109,14 @@ export function Admin() {
           <button data-active={tab === 'checks' || undefined} onClick={() => setTab('checks')}>
             Grind checks
           </button>
+          <button data-active={tab === 'water' || undefined} onClick={() => setTab('water')}>
+            Water TDS
+          </button>
         </div>
 
-        {tab === 'checks' ? (
+        {tab === 'water' ? (
+          <WaterPanel stores={filtered} today={data.today} />
+        ) : tab === 'checks' ? (
           <ChecksPanel stores={filtered} today={data.today} filterNote={[filter.city, filter.rom, filter.area_manager, q.trim()].filter(Boolean).join(' · ')} />
         ) : tab === 'batches' ? (
           <BatchesPanel stores={filtered} today={data.today} />

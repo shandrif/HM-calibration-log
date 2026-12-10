@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, batchCodeDay, canScanBag, dripTenths, isIcedSlot, espressoLifeH, tanksFor, tankList } from '../shared/config';
+import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, batchCodeDay, canScanBag, dripTenths, isIcedSlot, espressoLifeH, tanksFor, tankList, type Water, shiftOf } from '../shared/config';
 import { api, ApiError } from './lib/api';
 import { useI18n, fmt, slotLabel } from './lib/i18n';
-import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration, addDays, formatDay } from './lib/time';
+import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration, addDays, formatDay, TZ_OFFSET_MIN } from './lib/time';
 import { useWakeLock } from './lib/wakelock';
 import { unlockAudio, startAlarm, stopAlarm, chime, onSoundBlocked, resumeAlarmIfNeeded, expiredClip, soonClip, announceSoon } from './lib/sound';
 import { haptic } from './lib/haptics';
@@ -21,6 +21,7 @@ import { IconBoard, IconLog, IconMore, IconBell, IconPlus, IconUser, IconMinus, 
 import { LoginView } from './components/LoginView';
 import { LogView } from './components/LogView';
 import { GrindCard, GrindSheet, type CheckInput } from './components/GrindCheck';
+import { WaterCard, WaterSheet } from './components/WaterTds';
 import { MoreView, VOICE_TEST_STORE } from './components/MoreView';
 import MeniscusTabBar from './components/MeniscusTabBar';
 
@@ -90,6 +91,7 @@ export function StoreApp() {
   const [batches, setBatches] = useState<Batch[]>([]);
   const [checks, setChecks] = useState<Check[]>([]);
   const [downs, setDowns] = useState<Down[]>([]);
+  const [water, setWater] = useState<Water[] | undefined>(undefined);
   const [vapid, setVapid] = useState('');
   const [gated, setGated] = useState(false);
   const [tab, setTab] = useState<Tab>('board');
@@ -102,6 +104,7 @@ export function StoreApp() {
       setBatches(s.batches);
       setChecks(s.checks ?? []);
       setDowns(s.downs ?? []);
+      setWater(s.water);
       setVapid(s.vapid);
       setStatus('ready');
     } catch (e) {
@@ -181,6 +184,8 @@ export function StoreApp() {
         setBatches={setBatches}
         checks={checks}
         setChecks={setChecks}
+        water={water}
+        setWater={setWater}
         downs={downs}
         setDowns={setDowns}
         vapid={vapid}
@@ -205,6 +210,8 @@ interface ShellProps {
   setBatches: React.Dispatch<React.SetStateAction<Batch[]>>;
   checks: Check[];
   setChecks: React.Dispatch<React.SetStateAction<Check[]>>;
+  water?: Water[];
+  setWater: React.Dispatch<React.SetStateAction<Water[] | undefined>>;
   downs: Down[];
   setDowns: React.Dispatch<React.SetStateAction<Down[]>>;
   vapid: string;
@@ -215,7 +222,7 @@ interface ShellProps {
   onSignOut: () => void;
 }
 
-function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs, setDowns, vapid, gated, tab, setTab, onAuthError, onSignOut }: ShellProps) {
+function Shell({ store, setStore, batches, setBatches, checks, setChecks, water, setWater, downs, setDowns, vapid, gated, tab, setTab, onAuthError, onSignOut }: ShellProps) {
   const { t, lang, setLang } = useI18n();
   // tab order decides the slide direction (Board → Log → More)
   const [tabDir, setTabDir] = useState<1 | -1>(1);
@@ -256,6 +263,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
   const [resetSheet, setResetSheet] = useState<null | { batches: Batch[]; pick?: string }>(null);
   const [tankSheet, setTankSheet] = useState<null | { view: SlotView }>(null);
   const [grindSheet, setGrindSheet] = useState<null | { bean: Bean }>(null);
+  const [waterSheet, setWaterSheet] = useState(false);
   const onShift = useMemo(() => shift.filter((n) => store.staff.includes(n)), [shift, store.staff]);
   const setShift = (names: string[]) => {
     setShiftState(names);
@@ -562,6 +570,21 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
     }
   };
 
+  // ---------------------------------------------------------------- daily water TDS (test stores only)
+  const saveWater = async (ppm: number, staff: string): Promise<Water | null> => {
+    try {
+      setLastBy(staff);
+      const res = await api.saveWater(ppm, staff);
+      setServerNow(res.now);
+      setWater((w) => [...(w ?? []), res.water]);
+      haptic(15);
+      return res.water;
+    } catch (e) {
+      handleError(e);
+      return null;
+    }
+  };
+
   // ---------------------------------------------------------------- bean batches
   const [beanSheet, setBeanSheet] = useState<null | { bean: BeanKey; then?: () => void; expired?: boolean }>(null);
   const [skippedBeans, setSkippedBeans] = useState<Set<BeanKey>>(new Set());
@@ -724,6 +747,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
                   onStart={(bean) => setGrindSheet({ bean })}
                 />
               )}
+              {water && <WaterCard water={water.filter((w) => w.d === shiftOf(now, TZ_OFFSET_MIN).day)} onStart={() => setWaterSheet(true)} />}
               <div className="board">
                 {groups.map((g, gi) => {
                   const vs = views.filter((v) => v.def.group === g.key);
@@ -1037,6 +1061,14 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, downs,
             handleError(e);
           }
         }}
+      />
+
+      <WaterSheet
+        open={waterSheet}
+        people={onShift}
+        defaultPerson={onShift.length === 1 ? onShift[0] : lastBy && onShift.includes(lastBy) ? lastBy : ''}
+        onClose={() => setWaterSheet(false)}
+        onSave={saveWater}
       />
 
       <GrindSheet
