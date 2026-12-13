@@ -17,6 +17,7 @@ export function LogView({
   store,
   fetchDay,
   fetchDays,
+  fetchLots,
   liveBatches,
   liveChecks,
   liveDowns,
@@ -25,6 +26,7 @@ export function LogView({
   store: StoreInfo;
   fetchDay: (day: string) => Promise<{ batches: Batch[]; checks?: Check[]; downs?: Down[] }>;
   fetchDays?: () => Promise<{ days: Record<string, number> }>;
+  fetchLots?: (bns: string[]) => Promise<{ lots: Record<string, { prod: string; exp: string }> }>;
   liveBatches?: Batch[];
   liveChecks?: Check[];
   liveDowns?: Down[];
@@ -98,7 +100,10 @@ export function LogView({
     setBusy(mode);
     const id = toast.loading(t.preparing);
     try {
-      const file = await buildPdf({ t, lang, store, day, batches, checks, downs });
+      // production / expiry date of each batch number in the report (the PDF still works without them)
+      const bns = [...new Set(batches.map((b) => b.bn).filter((x): x is string => !!x))];
+      const lots = fetchLots && bns.length ? await fetchLots(bns).then((r) => r.lots).catch(() => ({})) : {};
+      const file = await buildPdf({ t, lang, store, day, batches, checks, downs, lots });
       toast.dismiss(id);
       if (mode === 'share' && canShareFile(file)) {
         await navigator.share({ files: [file], title: file.name }).catch(() => {});

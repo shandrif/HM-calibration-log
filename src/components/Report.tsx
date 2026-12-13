@@ -1,5 +1,5 @@
 import type { Batch, Check, Down, StoreInfo } from '../../shared/config';
-import { formatDose, formatGrams, thrownTenths, dripTenths, slotDripTenths, tanksFor, fmtTds, fmtTenths, serviceTenths } from '../../shared/config';
+import { formatDose, formatGrams, thrownTenths, dripTenths, slotDripTenths, tanksFor, fmtTds, fmtTenths, serviceTenths, batchCodeDay } from '../../shared/config';
 import type { Strings } from '../lib/i18n';
 import { slotLabel } from '../lib/i18n';
 import { batchOutcome, discardByBean } from '../lib/board';
@@ -76,6 +76,7 @@ export function ReportPages({
   checks = [],
   downs = [],
   generatedAt,
+  lots = {},
 }: {
   t: Strings;
   lang: 'en' | 'ar';
@@ -85,6 +86,7 @@ export function ReportPages({
   checks?: Check[];
   downs?: Down[];
   generatedAt: number;
+  lots?: Record<string, { prod: string; exp: string }>;
 }) {
   const lines = buildLines(t, batches, checks, downs);
   const pages = paginate(lines);
@@ -186,7 +188,7 @@ export function ReportPages({
               ) : l.kind === 'check' ? (
                 <CheckRow key={i} t={t} c={l.c} retest={l.retest} />
               ) : (
-                <Row key={i} t={t} b={l.b} all={batches} now={generatedAt} tanks={store.tanks} />
+                <Row key={i} t={t} b={l.b} all={batches} now={generatedAt} tanks={store.tanks} lot={l.b.bn ? lots[l.b.bn] : undefined} />
               ),
             )}
           </div>
@@ -247,7 +249,13 @@ function Stat({ label, value, tone }: { label: string; value: React.ReactNode; t
   );
 }
 
-function Row({ t, b, all, now, tanks }: { t: Strings; b: Batch; all: Batch[]; now: number; tanks: StoreInfo['tanks'] }) {
+/** 2026-11-21 → 21/11/26 */
+const shortDate = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(2, 4)}` : '');
+
+function Row({ t, b, all, now, tanks, lot }: { t: Strings; b: Batch; all: Batch[]; now: number; tanks: StoreInfo['tanks']; lot?: { prod: string; exp: string } }) {
+  // production date: from the bag entry, else read from the batch code itself
+  const prod = shortDate(lot?.prod || (b.bn ? (batchCodeDay(b.bn) ?? undefined) : undefined));
+  const exp = shortDate(lot?.exp);
   const outcome = batchOutcome(b, all, now);
   const statusText = { voided: t.voided, emptied: b.s.startsWith('espresso') ? t.wasReset : t.emptied, replaced: t.replaced, expired: t.timeUp, active: t.active }[outcome];
   return (
@@ -255,7 +263,16 @@ function Row({ t, b, all, now, tanks }: { t: Strings; b: Batch; all: Batch[]; no
       <span className="c-time" dir="ltr">{clock(b.t)}</span>
       {/* the section title already names the item: only the tank is left to show */}
       <span className="c-item">{tanksFor(tanks, b.s) > 1 || (b.k ?? 1) > 1 ? `${t.tank} ${b.k ?? 1}` : ''}</span>
-      <span className="c-bn" dir="ltr">{b.bn ?? ''}</span>
+      <span className="c-bn" dir="ltr">
+        {b.bn ?? ''}
+        {b.bn && (prod || exp) && (
+          <small className="c-bn-dates">
+            {prod && `${t.prodShort} ${prod}`}
+            {prod && exp && ' · '}
+            {exp && `${t.expShort} ${exp}`}
+          </small>
+        )}
+      </span>
       <span className="c-dose" dir="ltr">{b.d1 != null ? `${formatDose(b.d1)} · ${formatDose(b.d2)}` : ''}</span>
       <span className="c-by">{b.n}</span>
       <span className="c-end" dir="ltr">{clock(b.x)}</span>

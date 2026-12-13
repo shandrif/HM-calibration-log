@@ -1594,6 +1594,18 @@ button:disabled {
 .pdf-row .c-time {
   font-weight: 600;
 }
+.pdf-row > .c-bn {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1.2;
+}
+.c-bn-dates {
+  font-size: 8.5px;
+  color: #6e665c;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
 .pdf-foot {
   position: absolute;
   left: 48px;

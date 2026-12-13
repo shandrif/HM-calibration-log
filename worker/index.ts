@@ -778,6 +778,20 @@ async function dayCounts(env: Env, storeId: number): Promise<Record<string, numb
   return Object.fromEntries(results.map((r) => [r.day, r.n]));
 }
 
+/** Production / expiry date of batch numbers (latest entry per batch, from any store: a batch code is one lot). */
+async function lotDates(env: Env, raw: string | undefined): Promise<Record<string, { prod: string; exp: string }>> {
+  const bns = [...new Set(String(raw ?? '').split(',').map((x) => x.trim().toUpperCase()).filter((x) => x && x.length <= 30))].slice(0, 40);
+  if (!bns.length) return {};
+  const { results } = await env.DB.prepare(
+    `SELECT batch, prod, exp FROM bean_changes WHERE prod <> '' AND batch IN (${bns.map((_, i) => `?${i + 1}`).join(',')}) GROUP BY batch HAVING at = MAX(at)`,
+  )
+    .bind(...bns)
+    .all<{ batch: string; prod: string; exp: string }>();
+  return Object.fromEntries(results.map((r) => [r.batch, { prod: r.prod, exp: r.exp }]));
+}
+app.get('/api/lots', requireStore, async (c) => c.json({ lots: await lotDates(c.env, c.req.query('bn')) }));
+app.get('/api/admin/lots', requireAdmin, async (c) => c.json({ lots: await lotDates(c.env, c.req.query('bn')) }));
+
 app.get('/api/log/days', requireStore, async (c) => c.json({ days: await dayCounts(c.env, c.get('store').id) }));
 
 app.get('/api/log', requireStore, async (c) => {

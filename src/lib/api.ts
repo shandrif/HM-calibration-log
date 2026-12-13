@@ -27,6 +27,8 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   return data as T;
 }
 
+/** Batch number → production / expiry date (YYYY-MM-DD). */
+export type Lots = Record<string, { prod: string; exp: string }>;
 export type LogResponse = { day: string; store: StoreInfo; batches: Batch[]; checks?: Check[]; downs?: Down[] };
 
 export interface ChecksRow {
@@ -80,6 +82,7 @@ export const api = {
   machineOff: (slot: string, staff: string, fix: Fix) => req<{ now: number; down: Down }>('POST', '/api/downtime', { slot, staff, fix }),
   machineOn: (id: string, staff: string, fix: Fix) => req<{ now: number; down: Down }>('POST', `/api/downtime/${id}/on`, { staff, fix }),
   logDays: () => req<{ days: Record<string, number> }>('GET', '/api/log/days'),
+  lots: (bns: string[]) => req<{ lots: Lots }>('GET', `/api/lots?bn=${encodeURIComponent(bns.join(','))}`),
   subscribe: (sub: PushSubscriptionJSON) => req('POST', '/api/push/subscribe', sub),
   unsubscribe: (endpoint: string) => req('POST', '/api/push/unsubscribe', { endpoint }),
   testPush: () => req('POST', '/api/push/test'),
@@ -96,6 +99,7 @@ export const adminApi = {
     req<{ from: string; to: string; today: string; rows: { sid: number; day: string; ppm: number; by: string; at: number }[] }>('GET', `/api/admin/water?from=${from}&to=${to}`),
   checks: (from: string, to: string) => req<ChecksResponse>('GET', `/api/admin/checks?from=${from}&to=${to}`),
   logDays: (store: number) => req<{ days: Record<string, number> }>('GET', `/api/admin/log/days?store=${store}`),
+  lots: (bns: string[]) => req<{ lots: Lots }>('GET', `/api/admin/lots?bn=${encodeURIComponent(bns.join(','))}`),
   refreshUsage: () => req('POST', '/api/admin/usage/refresh'),
   waste: (from: string, to: string) => req<WasteResponse>('GET', `/api/admin/waste?from=${from}&to=${to}`),
   batches: (from: string, to: string) => req<BatchesResponse>('GET', `/api/admin/batches?from=${from}&to=${to}`),

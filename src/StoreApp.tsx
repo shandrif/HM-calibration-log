@@ -794,7 +794,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, water,
               </div>
               </>
             )}
-            {tab === 'log' && <LogView store={store} fetchDay={(d) => api.log(d)} fetchDays={() => api.logDays()} liveBatches={batches} liveChecks={checks} liveDowns={downs} onAuthError={onAuthError} />}
+            {tab === 'log' && <LogView store={store} fetchDay={(d) => api.log(d)} fetchDays={() => api.logDays()} fetchLots={(bns) => api.lots(bns)} liveBatches={batches} liveChecks={checks} liveDowns={downs} onAuthError={onAuthError} />}
             {tab === 'more' && (
               <MoreView
                 store={store}
