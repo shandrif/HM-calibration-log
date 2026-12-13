@@ -227,7 +227,7 @@ function HeaderRow({ t }: { t: Strings }) {
   return (
     <div className="pdf-row pdf-row-head" style={{ height: ROW_H }}>
       <span className="c-time">{t.time}</span>
-      <span className="c-item">{t.item}</span>
+      <span className="c-item">{t.tank}</span>
       <span className="c-bn">{t.batch}</span>
       <span className="c-dose">{t.doses}</span>
       <span className="c-by">{t.by}</span>
@@ -249,15 +249,12 @@ function Stat({ label, value, tone }: { label: string; value: React.ReactNode; t
 
 function Row({ t, b, all, now, tanks }: { t: Strings; b: Batch; all: Batch[]; now: number; tanks: StoreInfo['tanks'] }) {
   const outcome = batchOutcome(b, all, now);
-  const label = slotLabel(t, b.s);
   const statusText = { voided: t.voided, emptied: b.s.startsWith('espresso') ? t.wasReset : t.emptied, replaced: t.replaced, expired: t.timeUp, active: t.active }[outcome];
   return (
     <div className="pdf-row" data-outcome={outcome} style={{ height: ROW_H }}>
       <span className="c-time" dir="ltr">{clock(b.t)}</span>
-      <span className="c-item">
-        {label.item}
-        {tanksFor(tanks, b.s) > 1 || (b.k ?? 1) > 1 ? ` · ${t.tank} ${b.k ?? 1}` : ''}
-      </span>
+      {/* the section title already names the item: only the tank is left to show */}
+      <span className="c-item">{tanksFor(tanks, b.s) > 1 || (b.k ?? 1) > 1 ? `${t.tank} ${b.k ?? 1}` : ''}</span>
       <span className="c-bn" dir="ltr">{b.bn ?? ''}</span>
       <span className="c-dose" dir="ltr">{b.d1 != null ? `${formatDose(b.d1)} · ${formatDose(b.d2)}` : ''}</span>
       <span className="c-by">{b.n}</span>

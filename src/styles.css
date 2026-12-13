@@ -1559,7 +1559,7 @@ button:disabled {
 }
 .pdf-row {
   display: grid;
-  grid-template-columns: 46px 0.8fr 0.8fr 0.95fr 1fr 48px 120px 60px;
+  grid-template-columns: 42px 54px 122px 1fr 1fr 44px 1.3fr 58px;
   gap: 8px;
   align-items: center;
   border-bottom: 1px solid #efe4d6;
