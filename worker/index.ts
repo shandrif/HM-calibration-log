@@ -9,6 +9,7 @@ import {
   slotDef,
   espressoLifeH,
   canWaterTds,
+  TRAINING_STORES,
   isValidPpm,
   waterResult,
   type Water,
@@ -596,13 +597,16 @@ app.post('/api/batches/:id/empty', requireStore, async (c) => {
   return done ? c.json({ ok: true, e: done.e, already: true }) : err(c, 409, 'cannot_empty');
 });
 
+/** SQL: rows of training accounts left out (their data is practice only). Codes are constants, not user input. */
+const NOT_TRAINING = (col: string) => (TRAINING_STORES.length ? `${col} NOT IN (SELECT id FROM stores WHERE code IN (${TRAINING_STORES.map((c) => `'${c}'`).join(',')}))` : '1');
+
 /**
  * Batch code prefixes in use and the bean each belongs to (EGB espresso, ESB ethiopian, BRM brazilian, ...):
  * the prefix most often entered for that bean, among prefixes entered at least 5 times.
  */
 async function prefixOwners(env: Env): Promise<Map<string, BeanKey>> {
   const { results } = await env.DB.prepare(
-    'SELECT bean, substr(batch, 1, 3) AS p, count(*) AS n FROM bean_changes GROUP BY bean, p HAVING count(*) >= 5',
+    `SELECT bean, substr(batch, 1, 3) AS p, count(*) AS n FROM bean_changes WHERE ${NOT_TRAINING('store_id')} GROUP BY bean, p HAVING count(*) >= 5`,
   ).all<{ bean: BeanKey; p: string; n: number }>();
   const best = new Map<string, { bean: BeanKey; n: number }>();
   for (const r of results) if (r.n > (best.get(r.p)?.n ?? 0)) best.set(r.p, { bean: r.bean, n: r.n });
@@ -615,7 +619,7 @@ async function prefixOwners(env: Env): Promise<Map<string, BeanKey>> {
  */
 app.get('/api/beans/prefixes', requireStore, async (c) => {
   if (!canScanBag(c.get('store').code)) return err(c, 403, 'scan_unavailable');
-  const { results } = await c.env.DB.prepare('SELECT batch, count(*) AS n FROM bean_changes GROUP BY batch').all<{ batch: string; n: number }>();
+  const { results } = await c.env.DB.prepare(`SELECT batch, count(*) AS n FROM bean_changes WHERE ${NOT_TRAINING('store_id')} GROUP BY batch`).all<{ batch: string; n: number }>();
   const seen = new Map<string, number>();
   for (const r of results) {
     const f = batchFamily(r.batch);
@@ -779,18 +783,18 @@ async function dayCounts(env: Env, storeId: number): Promise<Record<string, numb
 }
 
 /** Production / expiry date of batch numbers (latest entry per batch, from any store: a batch code is one lot). */
-async function lotDates(env: Env, raw: string | undefined): Promise<Record<string, { prod: string; exp: string }>> {
+async function lotDates(env: Env, raw: string | undefined, ownStore?: number): Promise<Record<string, { prod: string; exp: string }>> {
   const bns = [...new Set(String(raw ?? '').split(',').map((x) => x.trim().toUpperCase()).filter((x) => x && x.length <= 30))].slice(0, 40);
   if (!bns.length) return {};
   const { results } = await env.DB.prepare(
-    `SELECT batch, prod, exp FROM bean_changes WHERE prod <> '' AND batch IN (${bns.map((_, i) => `?${i + 1}`).join(',')}) GROUP BY batch HAVING at = MAX(at)`,
+    `SELECT batch, prod, exp FROM bean_changes WHERE prod <> '' AND (${NOT_TRAINING('store_id')} OR store_id = ?${bns.length + 1}) AND batch IN (${bns.map((_, i) => `?${i + 1}`).join(',')}) GROUP BY batch HAVING at = MAX(at)`,
   )
-    .bind(...bns)
+    .bind(...bns, ownStore ?? -1)
     .all<{ batch: string; prod: string; exp: string }>();
   return Object.fromEntries(results.map((r) => [r.batch, { prod: r.prod, exp: r.exp }]));
 }
-app.get('/api/lots', requireStore, async (c) => c.json({ lots: await lotDates(c.env, c.req.query('bn')) }));
-app.get('/api/admin/lots', requireAdmin, async (c) => c.json({ lots: await lotDates(c.env, c.req.query('bn')) }));
+app.get('/api/lots', requireStore, async (c) => c.json({ lots: await lotDates(c.env, c.req.query('bn'), c.get('store').id) }));
+app.get('/api/admin/lots', requireAdmin, async (c) => c.json({ lots: await lotDates(c.env, c.req.query('bn'), Number(c.req.query('store')) || undefined) }));
 
 app.get('/api/log/days', requireStore, async (c) => c.json({ days: await dayCounts(c.env, c.get('store').id) }));
 
@@ -1280,7 +1284,7 @@ app.get('/api/admin/batches', requireAdmin, async (c) => {
   }
   // production / expiry date of each batch number (latest entry per bean + batch)
   const { results: dates } = await c.env.DB.prepare(
-    `SELECT bean, batch, prod, exp FROM bean_changes WHERE prod <> '' GROUP BY bean, batch HAVING at = MAX(at)`,
+    `SELECT bean, batch, prod, exp FROM bean_changes WHERE prod <> '' AND ${NOT_TRAINING('store_id')} GROUP BY bean, batch HAVING at = MAX(at)`,
   ).all<{ bean: string; batch: string; prod: string; exp: string }>();
   return c.json({ from, to, rows: [...acc.values()], bags: dates });
 });

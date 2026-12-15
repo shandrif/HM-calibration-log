@@ -99,7 +99,7 @@ export const adminApi = {
     req<{ from: string; to: string; today: string; rows: { sid: number; day: string; ppm: number; by: string; at: number }[] }>('GET', `/api/admin/water?from=${from}&to=${to}`),
   checks: (from: string, to: string) => req<ChecksResponse>('GET', `/api/admin/checks?from=${from}&to=${to}`),
   logDays: (store: number) => req<{ days: Record<string, number> }>('GET', `/api/admin/log/days?store=${store}`),
-  lots: (bns: string[]) => req<{ lots: Lots }>('GET', `/api/admin/lots?bn=${encodeURIComponent(bns.join(','))}`),
+  lots: (store: number, bns: string[]) => req<{ lots: Lots }>('GET', `/api/admin/lots?store=${store}&bn=${encodeURIComponent(bns.join(','))}`),
   refreshUsage: () => req('POST', '/api/admin/usage/refresh'),
   waste: (from: string, to: string) => req<WasteResponse>('GET', `/api/admin/waste?from=${from}&to=${to}`),
   batches: (from: string, to: string) => req<BatchesResponse>('GET', `/api/admin/batches?from=${from}&to=${to}`),

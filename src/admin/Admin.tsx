@@ -12,7 +12,7 @@ import type { StoreInfo } from '../../shared/config';
 import { WastePanel } from './Waste';
 import { ChecksPanel } from './Checks';
 import { WaterPanel } from './Water';
-import { formatGrams, dripTenths, tankList, packTanks, type Tanks, MAX_TANKS } from '../../shared/config';
+import { formatGrams, dripTenths, tankList, packTanks, type Tanks, MAX_TANKS, isTraining } from '../../shared/config';
 import { BatchesPanel } from './Batches';
 
 // Head-office screen. English only (internal tool).
@@ -53,6 +53,9 @@ export function Admin() {
         (!filter.area_manager || x.area_manager === filter.area_manager),
     );
   }, [data, q, filter]);
+
+  // training accounts hold practice data: never part of a report or a total
+  const reportStores = useMemo(() => filtered.filter((x) => !isTraining(x.code)), [filtered]);
 
   const options = useMemo(() => {
     const uniq = (k: 'city' | 'rom' | 'area_manager') => [...new Set((data?.stores ?? []).map((s) => s[k]).filter(Boolean))].sort();
@@ -115,13 +118,13 @@ export function Admin() {
         </div>
 
         {tab === 'water' ? (
-          <WaterPanel stores={filtered} today={data.today} />
+          <WaterPanel stores={reportStores} today={data.today} />
         ) : tab === 'checks' ? (
-          <ChecksPanel stores={filtered} today={data.today} filterNote={[filter.city, filter.rom, filter.area_manager, q.trim()].filter(Boolean).join(' · ')} />
+          <ChecksPanel stores={reportStores} today={data.today} filterNote={[filter.city, filter.rom, filter.area_manager, q.trim()].filter(Boolean).join(' · ')} />
         ) : tab === 'batches' ? (
-          <BatchesPanel stores={filtered} today={data.today} />
+          <BatchesPanel stores={reportStores} today={data.today} />
         ) : tab === 'waste' ? (
-          <WastePanel stores={filtered} today={data.today} filterNote={[filter.city, filter.rom, filter.area_manager, q.trim()].filter(Boolean).join(' · ')} />
+          <WastePanel stores={reportStores} today={data.today} filterNote={[filter.city, filter.rom, filter.area_manager, q.trim()].filter(Boolean).join(' · ')} />
         ) : (
           <>
         <Kpis data={data} />
@@ -186,6 +189,11 @@ export function Admin() {
                       <span className="store-code">
                         {s.code}
                         {s.syrve_code && <span className="muted small"> · {s.syrve_code}</span>}
+                        {isTraining(s.code) && (
+                          <span className="training-pill" title="Practice data: left out of every report and total">
+                            Training
+                          </span>
+                        )}
                       </span>
                       {!s.has_pin ? (
                         <span className="status-chip" data-warn>No PIN</span>
@@ -273,7 +281,7 @@ export function Admin() {
       <Sheet open={!!viewing} onOpenChange={(o) => !o && setViewing(null)} title={viewing ? `${viewing.code} · ${viewing.name}` : ''}>
         {viewing && (
           <div className="sheet-body sheet-scroll">
-            <LogView store={toInfo(viewing)} fetchDay={(d) => adminApi.log(viewing.id, d)} fetchDays={() => adminApi.logDays(viewing.id)} fetchLots={(bns) => adminApi.lots(bns)} />
+            <LogView store={toInfo(viewing)} fetchDay={(d) => adminApi.log(viewing.id, d)} fetchDays={() => adminApi.logDays(viewing.id)} fetchLots={(bns) => adminApi.lots(viewing.id, bns)} />
           </div>
         )}
       </Sheet>
@@ -303,12 +311,15 @@ function toInfo(s: AdminStore): StoreInfo {
 
 /** Today at a glance: four numbers above the details (stores logging, batches, waste, stores away). */
 function Kpis({ data }: { data: AdminOverview }) {
-  const active = data.stores.filter((s) => s.active).length;
-  const logging = data.stats.filter((s) => s.logs > 0).length;
-  const batches = data.stats.reduce((a, s) => a + s.logs, 0);
-  const voided = data.stats.reduce((a, s) => a + s.voided, 0);
-  const litres = data.stats.reduce((a, s) => a + s.discarded_ml, 0) / 1000;
-  const away = data.stats.reduce((a, s) => a + (s.away ?? 0), 0);
+  // training accounts are left out of every total
+  const training = new Set(data.stores.filter((s) => isTraining(s.code)).map((s) => s.id));
+  const stats = data.stats.filter((s) => !training.has(s.id));
+  const active = data.stores.filter((s) => s.active && !training.has(s.id)).length;
+  const logging = stats.filter((s) => s.logs > 0).length;
+  const batches = stats.reduce((a, s) => a + s.logs, 0);
+  const voided = stats.reduce((a, s) => a + s.voided, 0);
+  const litres = stats.reduce((a, s) => a + s.discarded_ml, 0) / 1000;
+  const away = stats.reduce((a, s) => a + (s.away ?? 0), 0);
   const cards: { label: string; value: string; sub: string }[] = [
     { label: 'Stores logging today', value: String(logging), sub: `of ${active} active stores` },
     { label: 'Batches logged', value: batches.toLocaleString('en-US'), sub: voided ? `${voided} undone` : 'none undone' },

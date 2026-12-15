@@ -42,8 +42,12 @@ export const ESPRESSO_LIFE_H: Record<string, number> = { RIY013: 6 };
 /** How long one espresso calibration lasts at this store. */
 export const espressoLifeH = (code: string) => ESPRESSO_LIFE_H[code.toUpperCase()] ?? 3;
 
+/** Training accounts: practice data only. Left out of every admin report, total and bag lookup. */
+export const TRAINING_STORES: string[] = ['RIYTC'];
+export const isTraining = (code: string) => TRAINING_STORES.includes(code.toUpperCase());
+
 /** Daily water TDS reading. Only these stores see it while the stores have no meters yet (testing). */
-export const WATER_TDS_STORES: string[] = ['RIY002'];
+export const WATER_TDS_STORES: string[] = ['RIY002', 'RIYTC'];
 export const canWaterTds = (code: string) => WATER_TDS_STORES.includes(code.toUpperCase());
 /** Good water for coffee: 100–200 ppm. */
 export const WATER_PPM = { min: 100, max: 200 } as const;

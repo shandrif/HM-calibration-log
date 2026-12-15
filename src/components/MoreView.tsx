@@ -383,8 +383,8 @@ function TanksCard({ store, onSave }: { store: StoreInfo; onSave: (tanks: Record
   );
 }
 
-// ---------------------------------------------------------------- TEMPORARY: alarm test for the Aqiq branch only
-export const VOICE_TEST_STORE = 'RIY002';
+// ---------------------------------------------------------------- alarm test: Aqiq test branch and the training center
+export const VOICE_TEST_STORES = ['RIY002', 'RIYTC'];
 export interface AlarmTest {
   slots: SlotDef[];
   tanks: (slot: string) => number[];

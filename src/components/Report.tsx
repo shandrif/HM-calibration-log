@@ -1,5 +1,5 @@
 import type { Batch, Check, Down, StoreInfo } from '../../shared/config';
-import { formatDose, formatGrams, thrownTenths, dripTenths, slotDripTenths, tanksFor, fmtTds, fmtTenths, serviceTenths, batchCodeDay } from '../../shared/config';
+import { formatDose, formatGrams, thrownTenths, dripTenths, slotDripTenths, tanksFor, fmtTds, fmtTenths, serviceTenths, batchCodeDay, isTraining } from '../../shared/config';
 import type { Strings } from '../lib/i18n';
 import { slotLabel } from '../lib/i18n';
 import { batchOutcome, discardByBean } from '../lib/board';
@@ -109,6 +109,7 @@ export function ReportPages({
                   <div className="pdf-day">
                     {formatDay(day, lang)} · <span dir="ltr">{store.code}</span>
                   </div>
+                  {isTraining(store.code) && <div className="pdf-training">{t.training} · {t.trainingNote}</div>}
                 </div>
               </div>
               <div className="pdf-rule" />

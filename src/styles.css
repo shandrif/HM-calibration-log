@@ -6815,6 +6815,25 @@ summary:focus-visible {
   font-size: 13px;
 }
 
+/* training account */
+.training-pill {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal) 32%, transparent);
+  color: var(--teal-deep);
+  font-size: 12px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.pdf-training {
+  margin-top: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #2b8a74;
+}
+
 /* Water TDS: third cell of the board's check card (test stores) */
 .grind-beans[data-cells='3'] {
   flex-basis: 560px;

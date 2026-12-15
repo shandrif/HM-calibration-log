@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, batchCodeDay, canScanBag, dripTenths, isIcedSlot, espressoLifeH, tanksFor, tankList, type Water, shiftOf } from '../shared/config';
+import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, batchCodeDay, canScanBag, dripTenths, isIcedSlot, espressoLifeH, tanksFor, tankList, type Water, shiftOf, isTraining } from '../shared/config';
 import { api, ApiError } from './lib/api';
 import { useI18n, fmt, slotLabel } from './lib/i18n';
 import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration, addDays, formatDay, TZ_OFFSET_MIN } from './lib/time';
@@ -22,7 +22,7 @@ import { LoginView } from './components/LoginView';
 import { LogView } from './components/LogView';
 import { GrindCard, GrindSheet, type CheckInput } from './components/GrindCheck';
 import { WaterCell, WaterSheet } from './components/WaterTds';
-import { MoreView, VOICE_TEST_STORE } from './components/MoreView';
+import { MoreView, VOICE_TEST_STORES } from './components/MoreView';
 import MeniscusTabBar from './components/MeniscusTabBar';
 
 type Tab = 'board' | 'log' | 'more';
@@ -660,7 +660,14 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, water,
         <div className="topbar-row">
           <Logo size={34} />
           <div className="topbar-title">
-            <div className="topbar-store">{storeName}</div>
+            <div className="topbar-store">
+              {storeName}
+              {isTraining(store.code) && (
+                <span className="training-pill" title={t.trainingNote}>
+                  {t.training}
+                </span>
+              )}
+            </div>
             <div className="topbar-sub num">
               {store.code} · {clock(now)}
             </div>
@@ -804,7 +811,7 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, water,
                 onSignOut={onSignOut}
                 geoStatus={geo.status}
                 alarmTest={
-                  store.code === VOICE_TEST_STORE
+                  VOICE_TEST_STORES.includes(store.code)
                     ? {
                         slots,
                         tanks: (slot) => tankList(store.tanks, slot),
