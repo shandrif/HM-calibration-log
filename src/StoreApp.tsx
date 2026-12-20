@@ -779,7 +779,6 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, water,
                             now={now}
                             alarming={alarming.some((a) => a.v === v)}
                             multiTank={multiTank(v)}
-                            splitTanks={isTraining(store.code)}
                             off={openDown(downs, v.def.slot)}
                             na={isNA(store.na, v.def.slot)}
                             onResetTank={v.def.kind === 'drip' || v.def.kind === 'espresso' ? (tk) => tk.current && (tk.current.id.startsWith('TEST-') ? setTestBatches((all) => all.filter((x) => x.id !== tk.current!.id)) : setEmptySheet({ view: v, tank: tk.tank, batch: tk.current })) : undefined}
