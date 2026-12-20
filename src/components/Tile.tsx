@@ -12,6 +12,8 @@ interface Props {
   now: number;
   alarming: boolean;
   multiTank?: boolean;
+  /** One full timer per tank instead of one big timer and small tank chips (training account first). */
+  splitTanks?: boolean;
   off?: Down;
   onPower?: () => void;
   na?: boolean;
@@ -30,7 +32,7 @@ function fitVars(value: string) {
   return { '--fw-c': w.cards, '--fw-p': w.plain } as React.CSSProperties;
 }
 
-export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, onPower, onShot, na, onNA, onResetTank, busy, onPrimary, onUndo, onMenu }: Props) {
+export const Tile = memo(function Tile({ view, now, alarming, multiTank, splitTanks, off, onPower, onShot, na, onNA, onResetTank, busy, onPrimary, onUndo, onMenu }: Props) {
   const { t } = useI18n();
   const { def, current, phase, latest } = view;
   const { item } = slotLabel(t, def.slot);
@@ -116,8 +118,14 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, on
     );
   }
 
+  const split = !!splitTanks && multiTank && view.tanks.length > 1;
+  const tankCaption = (tk: TankView) =>
+    tk.phase === 'none' ? t.tankEmpty : tk.phase === 'brewing' ? t.brewing : tk.phase === 'soon' ? t.soon : tk.phase === 'expired' ? t.expired : t.fresh;
+  const tankTime = (tk: TankView) => (tk.phase === 'none' ? '—' : tk.phase === 'expired' ? '+' + countdown(-tk.remaining) : countdown(tk.remaining));
+  const tankProgress = (tk: TankView) => (tk.phase === 'none' ? 0 : tk.phase === 'expired' ? 1 : tk.phase === 'brewing' ? tk.progress : 1 - tk.progress);
+
   return (
-    <article className="tile" data-phase={phase} data-alarm={alarming || undefined} data-prompt={prompt || undefined} aria-live="off">
+    <article className="tile" data-phase={split ? 'split' : phase} data-split={split || undefined} data-alarm={alarming || undefined} data-prompt={prompt || undefined} aria-live="off">
       {/* re-mounts on every state change so the light sweeps across the glass once */}
       {phase !== 'none' && <span className="tile-shine" key={phase + (current?.id ?? '')} aria-hidden />}
       <header className="tile-head">
@@ -147,6 +155,36 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, on
         )}
       </header>
 
+      {split ? (
+        <div className="tank-timers" data-n={view.tanks.length}>
+          {view.tanks.map((tk) => (
+            <section key={tk.tank} className="tank-timer" data-phase={tk.phase} data-alarm={(tk.phase === 'expired' && alarming) || undefined}>
+              <header className="tank-timer-head">
+                <span className="tank-timer-name">
+                  {t.tank} {tk.tank}
+                </span>
+                {onResetTank && tk.phase !== 'none' && (
+                  <button className="tank-reset" onClick={() => onResetTank(tk)} aria-label={`${t.resetTank} ${tk.tank}`} title={t.resetTank}>
+                    ↺
+                  </button>
+                )}
+              </header>
+              <div className="tank-timer-time">
+                <div className="tile-big num" style={fitVars(tankTime(tk))}>
+                  <FlipClock value={tankTime(tk)} />
+                </div>
+              </div>
+              <div className="tank-timer-caption">
+                <span>{tankCaption(tk)}</span>
+                {tk.current && tk.phase !== 'none' && <span className="num">{clock(tk.current.t)}</span>}
+              </div>
+              <div className="tank-timer-bar" aria-hidden>
+                <span style={{ transform: `scaleX(${tankProgress(tk)})` }} />
+              </div>
+            </section>
+          ))}
+        </div>
+      ) : (
       <div className="tile-body">
         <div className="tile-ring">
           <Ring progress={phase === 'none' ? 0 : phase === 'expired' ? 1 : phase === 'brewing' ? view.progress : 1 - view.progress} />
@@ -158,8 +196,9 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, on
           <div className="tile-caption">{caption}</div>
         </div>
       </div>
+      )}
 
-      {multiTank && (
+      {multiTank && !split && (
         <ul className="tile-tanks">
           {view.tanks.map((tk) => (
             <li key={tk.tank} data-phase={tk.phase} data-alarm={(tk.phase === 'expired' && alarming) || undefined}>
@@ -187,7 +226,18 @@ export const Tile = memo(function Tile({ view, now, alarming, multiTank, off, on
       )}
 
       <div className="tile-meta">
-        {current && phase !== 'none' ? (
+        {split ? (
+          latest ? (
+            <>
+              <span className="num">
+                {t.tank} {latest.k ?? 1}
+              </span>
+              <span className="tile-by">{latest.n}</span>
+            </>
+          ) : (
+            <span>&nbsp;</span>
+          )
+        ) : current && phase !== 'none' ? (
           <>
             {isEspresso && current.d1 != null ? (
               <span className="num" dir="ltr">

@@ -6938,3 +6938,115 @@ summary:focus-visible {
   color: var(--teal-deep);
   font-weight: 600;
 }
+
+/* ---- separate timer per drip tank (training account first): each tank gets its own panel, coloured by its own state */
+.tile[data-split] {
+  /* the card stays neutral; the tank panels carry the colour */
+  --tile-bg: var(--surface);
+  --tile-ink: var(--ink);
+  --tile-muted: var(--muted);
+}
+.tank-timers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 8px;
+}
+.tank-timer {
+  --tt-bg: color-mix(in srgb, var(--ink) 5%, transparent);
+  --tt-ink: var(--ink);
+  --tt-muted: var(--muted);
+  --tt-bar: var(--teal-deep);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px 10px;
+  border-radius: 12px;
+  background: var(--tt-bg);
+  color: var(--tt-ink);
+  overflow: hidden;
+  transition: background-color 400ms var(--ease-out), color 400ms var(--ease-out);
+}
+.tank-timer[data-phase='brewing'] {
+  --tt-bg: var(--brew-bg);
+}
+.tank-timer[data-phase='soon'] {
+  --tt-bg: var(--soon-bg);
+  --tt-bar: var(--tan-deep);
+}
+.tank-timer[data-phase='expired'] {
+  --tt-bg: var(--red);
+  --tt-ink: #fff;
+  --tt-muted: rgba(255, 255, 255, 0.85);
+  --tt-bar: #fff;
+}
+.tank-timer[data-phase='none'] {
+  --tt-muted: var(--muted);
+}
+.tank-timer[data-alarm] {
+  animation: tank-alarm 1.2s var(--ease-out) infinite;
+}
+@keyframes tank-alarm {
+  50% {
+    opacity: 0.78;
+  }
+}
+.tank-timer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 26px;
+}
+.tank-timer-name {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--tt-muted);
+  white-space: nowrap;
+}
+.tank-timer .tank-reset {
+  color: var(--tt-ink);
+}
+.tank-timer-time {
+  min-width: 0;
+  container-type: inline-size;
+}
+.tank-timer[data-phase='none'] .tile-big {
+  color: var(--tt-muted);
+}
+.tank-timer-caption {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tt-muted);
+  white-space: nowrap;
+}
+.tank-timer[data-phase='soon'] .tank-timer-caption {
+  color: var(--tan-deep);
+}
+.tank-timer-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--tt-ink) 12%, transparent);
+  overflow: hidden;
+}
+.tank-timer-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--tt-bar);
+  transform-origin: left center;
+  transition: transform 1s linear;
+}
+[dir='rtl'] .tank-timer-bar > span {
+  transform-origin: right center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tank-timer[data-alarm] {
+    animation: none;
+  }
+}
