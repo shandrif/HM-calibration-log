@@ -24,7 +24,35 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   }
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) throw new ApiError(res.status, String(data.error ?? 'failed'), data);
+  if (method !== 'GET') announceChange();
   return data as T;
+}
+
+// Other tabs of the app on this device (a second window, the installed app next to the browser)
+// hear about every change at once, so a tab in the background never keeps announcing an item that was handled here.
+let syncChannel: BroadcastChannel | null = null;
+function channel(): BroadcastChannel | null {
+  try {
+    if (!syncChannel && typeof BroadcastChannel !== 'undefined') syncChannel = new BroadcastChannel('hm-sync');
+  } catch {
+    /* not supported */
+  }
+  return syncChannel;
+}
+function announceChange() {
+  try {
+    channel()?.postMessage('changed');
+  } catch {
+    /* ignore */
+  }
+}
+/** Run fn whenever another tab of the app on this device changed something. */
+export function onOtherTabChange(fn: () => void): () => void {
+  const c = channel();
+  if (!c) return () => {};
+  const h = () => fn();
+  c.addEventListener('message', h);
+  return () => c.removeEventListener('message', h);
 }
 
 /** Batch number → production / expiry date (YYYY-MM-DD). */

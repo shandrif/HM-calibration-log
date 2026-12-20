@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
 import { type Batch, type BeanBatch, type Check, type Bean, type Down, openDown, wasOff, isNA, beanUnused, bagExpired, GRIND_BEANS, type StoreInfo, type BeanKey, slotsFor, DISCARD_QUICK_ML, MAX_THROWN, DOSE_TENTHS_G, thrownTenths, beanOf, BEAN_KEYS, normalizeBatch, batchCodeDay, canScanBag, dripTenths, isIcedSlot, espressoLifeH, tanksFor, tankList, type Water, shiftOf, isTraining } from '../shared/config';
-import { api, ApiError } from './lib/api';
+import { api, ApiError, onOtherTabChange } from './lib/api';
 import { useI18n, fmt, slotLabel } from './lib/i18n';
 import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration, addDays, formatDay, TZ_OFFSET_MIN } from './lib/time';
 import { useWakeLock } from './lib/wakelock';
@@ -124,9 +124,11 @@ export function StoreApp() {
     const onVis = () => document.visibilityState === 'visible' && void load();
     document.addEventListener('visibilitychange', onVis);
     const iv = window.setInterval(() => document.visibilityState === 'visible' && void load(), 10 * 60 * 1000);
+    const offTabs = onOtherTabChange(() => void load());
     return () => {
       document.removeEventListener('visibilitychange', onVis);
       clearInterval(iv);
+      offTabs();
     };
   }, [status, load]);
 
@@ -193,6 +195,7 @@ export function StoreApp() {
         tab={tab}
         setTab={setTab}
         onAuthError={onAuthError}
+        reload={load}
         onSignOut={async () => {
           await api.logout().catch(() => {});
           setStatus('signedOut');
@@ -219,10 +222,11 @@ interface ShellProps {
   tab: Tab;
   setTab: (t: Tab) => void;
   onAuthError: (e: unknown) => boolean;
+  reload: () => Promise<void>;
   onSignOut: () => void;
 }
 
-function Shell({ store, setStore, batches, setBatches, checks, setChecks, water, setWater, downs, setDowns, vapid, gated, tab, setTab, onAuthError, onSignOut }: ShellProps) {
+function Shell({ store, setStore, batches, setBatches, checks, setChecks, water, setWater, downs, setDowns, vapid, gated, tab, setTab, onAuthError, reload, onSignOut }: ShellProps) {
   const { t, lang, setLang } = useI18n();
   // tab order decides the slide direction (Board → Log → More)
   const [tabDir, setTabDir] = useState<1 | -1>(1);
@@ -331,6 +335,16 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, water,
   // Start even before the "Tap to begin" screen is dismissed: if the browser blocks it,
   // the next tap anywhere starts it.
   // one spoken announcement per expired item (tank number only when the store has several tanks)
+  // An expired item may already have been handled on another tablet or phone. While the alarm sounds,
+  // check with the server right away and then every minute (also when this tab is in the background),
+  // so the voice stops within a minute instead of going on until the 10-minute refresh.
+  const alarmOn = alarming.length > 0;
+  useEffect(() => {
+    if (!alarmOn) return;
+    void reload();
+    const iv = window.setInterval(() => void reload(), 60 * 1000);
+    return () => clearInterval(iv);
+  }, [alarmOn, reload]);
   const alarmClipsKey = alarming.map(({ v, tk }) => expiredClip(v.def.slot, multiTank(v) ? tk.tank : null)).join(',');
   useEffect(() => {
     if (alarmClipsKey) startAlarm(alarmClipsKey.split(','));

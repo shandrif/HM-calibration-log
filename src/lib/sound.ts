@@ -158,8 +158,10 @@ export function preloadVoice() {
 type ClipResult = 'ended' | 'blocked' | 'interrupted' | 'failed';
 /** Play one clip to the end. 'blocked' = the browser wants a tap; 'interrupted' = a newer play/pause cut it off
  *  (harmless, just play it again); 'failed' = missing, can't decode, or stalled. */
-async function playClip(el: HTMLAudioElement, url: string): Promise<ClipResult> {
+async function playClip(el: HTMLAudioElement, url: string, still: () => boolean = () => true): Promise<ClipResult> {
   const src = await clipUrl(url);
+  // the alarm may have been stopped while the clip was loading: then it must not be said at all
+  if (!still()) return 'interrupted';
   return new Promise((resolve) => {
     let settled = false;
     // listeners belong to this clip only, so a newer clip's handlers are never removed by this one
@@ -201,8 +203,9 @@ async function sayClip(el: HTMLAudioElement, url: string, run: number): Promise<
   const tries = generic !== url ? [url, url, generic, generic] : [url, url, url];
   for (const u of tries) {
     if (!alarmWanted || run !== voiceRun) return 'stopped';
-    let r = await playClip(el, u);
-    if (r === 'interrupted' && alarmWanted && run === voiceRun) r = await playClip(el, u); // cut off by a newer call: once more
+    const still = () => alarmWanted && run === voiceRun;
+    let r = await playClip(el, u, still);
+    if (r === 'interrupted' && still()) r = await playClip(el, u, still); // cut off by a newer call: once more
     if (r === 'ended') return 'ok';
     if (r === 'blocked') return 'blocked';
     if (run !== voiceRun) return 'stopped';

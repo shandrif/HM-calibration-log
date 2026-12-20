@@ -1,5 +1,5 @@
 /* HM Calibration Log service worker: offline shell + expiry notifications. */
-const CACHE = 'hm-shell-v10';
+const CACHE = 'hm-shell-v11';
 // spoken announcements (one file per item / tank): "please check now" (time is up) and "please check in five minutes"; kept for offline use
 const VOICE = ['espresso', 'espresso_hot', 'espresso_cold']
   .concat(['hot_drip', 'iced_drip'].flatMap((st) => ['ethiopian', 'brazilian'].flatMap((b) => [`${st}_${b}`, ...[1, 2, 3, 4, 5, 6].map((n) => `${st}_${b}_t${n}`)])))
@@ -91,7 +91,10 @@ self.addEventListener('push', (e) => {
             const key = b.s + '#' + (b.k || 1); // each drip tank has its own batch
             if (!b.v && (!latest[key] || latest[key].t < b.t)) latest[key] = b;
           }
-          const expired = Object.values(latest).filter((b) => b.x <= now && now - b.x < 10 * 60 * 1000);
+          // same rules as the board: an emptied tank, a machine that is off and an item marked N/A are not expired
+          const na = (s.store && s.store.na) || [];
+          const off = (slot) => (s.downs || []).some((d) => d.s === slot && d.on == null);
+          const expired = Object.values(latest).filter((b) => !b.e && b.x <= now && now - b.x < 10 * 60 * 1000 && !na.includes(b.s) && !off(b.s));
           if (expired.length) body = expired.map((b) => `${label(L, b.s)}${b.k > 1 ? ' #' + b.k : ''} — ${L.expired}`).join('\n');
           else if (s.due && s.due.length) {
             title = L.gcTitle;
