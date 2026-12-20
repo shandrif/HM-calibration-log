@@ -6,7 +6,7 @@ import { api, ApiError, onOtherTabChange } from './lib/api';
 import { useI18n, fmt, slotLabel } from './lib/i18n';
 import { useNow, setServerNow, nowMs, clock, dayKey, countdown, shortDuration, addDays, formatDay, TZ_OFFSET_MIN } from './lib/time';
 import { useWakeLock } from './lib/wakelock';
-import { unlockAudio, startAlarm, stopAlarm, chime, onSoundBlocked, resumeAlarmIfNeeded, expiredClip, soonClip, announceSoon } from './lib/sound';
+import { unlockAudio, startAlarm, stopAlarm, onSoundBlocked, resumeAlarmIfNeeded, expiredClip, soonClip, announceSoon } from './lib/sound';
 import { haptic } from './lib/haptics';
 import { slotView, loadAcks, saveAcks, ls, lsSet, tankOf, type SlotView, type TankView } from './lib/board';
 import { Tile } from './components/Tile';
@@ -375,14 +375,14 @@ function Shell({ store, setStore, batches, setBatches, checks, setChecks, water,
     saveAcks(next);
   };
 
-  // soft chimes on phase changes (ready / expiring soon)
+  // a drip batch that finished brewing is shown on screen only: no sound, so staff only hear the app
+  // for the 5-minute warning and for a real expiry
   const prevPhases = useRef<Record<string, string>>({});
   useEffect(() => {
     for (const v of views) {
       const prev = prevPhases.current[v.def.slot];
       if (prev && prev !== v.phase && gated) {
         if (prev === 'brewing' && v.phase === 'fresh' && v.def.kind === 'drip') {
-          chime('ready');
           toast.success(`${slotLabel(t, v.def.slot).group} · ${slotLabel(t, v.def.slot).item} — ${t.readyAt}`);
         }
       }
