@@ -14,6 +14,8 @@ import { ChecksPanel } from './Checks';
 import { WaterPanel } from './Water';
 import { formatGrams, dripTenths, tankList, packTanks, type Tanks, MAX_TANKS, isTraining } from '../../shared/config';
 import { BatchesPanel } from './Batches';
+import { ReportVariance } from './Variance';
+import { TEST_PAGE } from '../lib/testPage';
 
 // Head-office screen. English only (internal tool).
 
@@ -23,7 +25,7 @@ export function Admin() {
   const [edit, setEdit] = useState<Partial<AdminStore> | null>(null);
   const [viewing, setViewing] = useState<AdminStore | null>(null);
   const [q, setQ] = useState('');
-  const [tab, setTab] = useState<'stores' | 'waste' | 'batches' | 'checks' | 'water'>('stores');
+  const [tab, setTab] = useState<'stores' | 'waste' | 'batches' | 'checks' | 'water'>(TEST_PAGE ? 'waste' : 'stores');
   const [filter, setFilter] = useState({ city: '', rom: '', area_manager: '' });
   const [pinList, setPinList] = useState<{ code: string; name: string; pin: string }[] | null>(null);
 
@@ -99,6 +101,11 @@ export function Admin() {
       </header>
 
       <main className="admin-main">
+        {TEST_PAGE ? (
+          <p className="test-note">
+            <b>Test page.</b> Shows live app data, read-only. Nothing here changes the live app.
+          </p>
+        ) : (
         <div className="segmented admin-tabs">
           <button data-active={tab === 'stores' || undefined} onClick={() => setTab('stores')}>
             Stores
@@ -116,6 +123,7 @@ export function Admin() {
             Water TDS
           </button>
         </div>
+        )}
 
         {tab === 'water' ? (
           <WaterPanel stores={reportStores} today={data.today} />
@@ -124,7 +132,10 @@ export function Admin() {
         ) : tab === 'batches' ? (
           <BatchesPanel stores={reportStores} today={data.today} />
         ) : tab === 'waste' ? (
-          <WastePanel stores={reportStores} today={data.today} filterNote={[filter.city, filter.rom, filter.area_manager, q.trim()].filter(Boolean).join(' · ')} />
+          <>
+            {TEST_PAGE && <ReportVariance stores={reportStores} allStores={data.stores} today={data.today} filterNote={[filter.city, filter.rom, filter.area_manager, q.trim()].filter(Boolean).join(' · ')} />}
+            <WastePanel stores={reportStores} today={data.today} filterNote={[filter.city, filter.rom, filter.area_manager, q.trim()].filter(Boolean).join(' · ')} />
+          </>
         ) : (
           <>
         <Kpis data={data} />

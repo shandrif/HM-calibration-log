@@ -1174,9 +1174,15 @@ app.get('/api/admin/waste', requireAdmin, async (c) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) return err(c, 400, 'bad_range');
   // per slot: [discarded ml, discard count, batches, dose-1 shots thrown, dose-2 shots thrown, espresso thrown (0.1 g), dose-1 / dose-2 shots thrown during service]
   const totals: Record<string, Record<string, number[]>> = {};
-  const add = (sid: string, slot: string, v: number[]) => {
-    const t = ((totals[sid] ??= {})[slot] ??= [0, 0, 0, 0, 0, 0, 0, 0]);
+  // daily=1: the same numbers per day as well (to compare with the stores' own daily report)
+  const days: Record<string, typeof totals> | undefined = c.req.query('daily') === '1' ? {} : undefined;
+  const addTo = (all: typeof totals, sid: string, slot: string, v: number[]) => {
+    const t = ((all[sid] ??= {})[slot] ??= [0, 0, 0, 0, 0, 0, 0, 0]);
     for (let i = 0; i < 8; i++) t[i] += v[i] ?? 0;
+  };
+  const add = (day: string, sid: string, slot: string, v: number[]) => {
+    addTo(totals, sid, slot, v);
+    if (days) addTo((days[day] ??= {}), sid, slot, v);
   };
   // finished days come from the nightly summary (1 row per day)
   const { results } = await c.env.DB.prepare('SELECT day, data FROM stats_daily WHERE day >= ?1 AND day <= ?2')
@@ -1185,7 +1191,7 @@ app.get('/api/admin/waste', requireAdmin, async (c) => {
   const covered = new Set(results.map((r) => r.day));
   for (const r of results) {
     const d = safeJson<Record<string, Record<string, number[]>>>(r.data, {});
-    for (const [sid, slots] of Object.entries(d)) for (const [slot, v] of Object.entries(slots)) add(sid, slot, v);
+    for (const [sid, slots] of Object.entries(d)) for (const [slot, v] of Object.entries(slots)) add(r.day, sid, slot, v);
   }
   // today (and any day not summarised yet) are computed live
   // only days that have logs but no saved summary yet (usually just today) are computed live
@@ -1193,9 +1199,9 @@ app.get('/api/admin/waste', requireAdmin, async (c) => {
   const missing: string[] = [];
   for (let d = from; d <= to && missing.length < 93; d = nextDay(d)) if (!covered.has(d) && d <= today && logged.has(d)) missing.push(d);
   for (const day of missing) {
-    for (const r of await aggregateDay(c.env, day)) add(String(r.sid), r.slot, [r.ml, r.n, r.batches, r.w1, r.w2, r.wg, r.s1, r.s2]);
+    for (const r of await aggregateDay(c.env, day)) add(day, String(r.sid), r.slot, [r.ml, r.n, r.batches, r.w1, r.w2, r.wg, r.s1, r.s2]);
   }
-  return c.json({ from, to, today, totals });
+  return c.json({ from, to, today, totals, days });
 });
 
 /** Grind & TDS check compliance per store over a range of shift days (max 92). */

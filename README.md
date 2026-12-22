@@ -164,3 +164,18 @@ Secrets (set once with `npx wrangler secret put <NAME>`):
 ## Branding
 
 The ½M mark in `src/components/Logo.tsx` and `public/icons/` is a placeholder. Replace with the official SVG. The UI and PDF use IBM Plex Sans Arabic (free, Latin + Arabic) instead of Frutiger LT Arabic, which needs a web licence.
+
+## Admin test page (separate from the live app)
+
+`npm run deploy:test` publishes the admin **Bean waste** tab as its own Worker, `hm-calibration-test`
+(https://hm-calibration-test.shelfy-help.workers.dev), from `wrangler.test.jsonc` and `worker/test.ts`. It reads the live
+database but answers only sign-in and the two read calls the tab needs, has no schedule, and has its own password
+(`npx wrangler secret put ADMIN_PASSWORD -c wrangler.test.jsonc`). It never replaces the live app, which is still
+deployed only with `npm run deploy`. Features on trial are wrapped in `TEST_PAGE` (`src/lib/testPage.ts`) and stay
+hidden in the live app; remove the check to release one.
+
+**On trial: store report vs app.** Upload the bean wastage Excel the stores fill in (columns Date, Store, Bean,
+Wasted (kg), Value (SAR), Store code). It is read in the browser, not stored, and compared per store, day and bean with
+the waste recorded in the app. Variance = report − app. Stores are matched by store code; without a known code the name
+must agree, because some B numbers differ between the two (report B126 = Ubhor, app B126 = Jabal Al Nour).
+Rules are in `shared/wasteReport.ts`.

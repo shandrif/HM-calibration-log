@@ -10,11 +10,15 @@ export const OCR_DIR = 'ocr/5.1.1';
 
 /** Copy the label reader's worker, engine and English model into the build, so it loads from this site (no CDN). */
 function ocrFiles(): Plugin {
+  let outDir = 'dist';
   return {
     name: 'ocr-files',
     apply: 'build',
+    configResolved(c) {
+      outDir = c.build.outDir;
+    },
     closeBundle() {
-      const out = join('dist', OCR_DIR);
+      const out = join(outDir, OCR_DIR);
       mkdirSync(out, { recursive: true });
       const tjs = dirname(require.resolve('tesseract.js/package.json'));
       const core = dirname(require.resolve('tesseract.js-core/package.json'));

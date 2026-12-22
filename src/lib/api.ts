@@ -130,6 +130,7 @@ export const adminApi = {
   lots: (store: number, bns: string[]) => req<{ lots: Lots }>('GET', `/api/admin/lots?store=${store}&bn=${encodeURIComponent(bns.join(','))}`),
   refreshUsage: () => req('POST', '/api/admin/usage/refresh'),
   waste: (from: string, to: string) => req<WasteResponse>('GET', `/api/admin/waste?from=${from}&to=${to}`),
+  wasteDaily: (from: string, to: string) => req<Required<WasteResponse>>('GET', `/api/admin/waste?from=${from}&to=${to}&daily=1`),
   batches: (from: string, to: string) => req<BatchesResponse>('GET', `/api/admin/batches?from=${from}&to=${to}`),
   pins: (body: { ids?: number[]; onlyMissing?: boolean }) =>
     req<{ pins: { id: number; code: string; name: string; pin: string }[] }>('POST', '/api/admin/pins', body),
@@ -158,6 +159,7 @@ export interface WasteResponse {
   to: string;
   today: string;
   totals: Record<string, Record<string, number[]>>; // storeId -> slot -> [ml, discards, batches, dose1 thrown, dose2 thrown, thrown 0.1 g, service dose1, service dose2]
+  days?: Record<string, WasteResponse['totals']>; // the same per day (daily=1)
 }
 
 type StoreBody = Omit<Partial<AdminStore>, 'tanks'> & { tanks?: Record<string, Tanks> };

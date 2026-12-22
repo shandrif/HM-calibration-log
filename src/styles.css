@@ -6938,3 +6938,85 @@ summary:focus-visible {
   color: var(--teal-deep);
   font-weight: 600;
 }
+
+/* ---- admin: store report vs app (variance) */
+.test-note {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--tan) 40%, transparent);
+  font-size: 14px;
+}
+.var-file {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.var-under {
+  color: color-mix(in srgb, var(--red) 78%, var(--ink));
+}
+.var-over {
+  color: var(--teal-deep);
+}
+.var-notes {
+  margin: 12px 0 16px;
+  padding-inline-start: 18px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.var-scroll {
+  overflow-x: auto;
+}
+.var-table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.var-table th,
+.var-table td {
+  padding: 8px 12px 8px 0;
+  border-top: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+  font-weight: 400;
+}
+.var-table td,
+.var-table thead th:not(:first-child) {
+  text-align: end;
+  white-space: nowrap;
+}
+.var-table thead th {
+  border-top: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.var-table b {
+  font-weight: 600;
+}
+.var-table small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.var-table small.var-missing {
+  color: var(--tan-deep);
+}
+.var-name {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 0;
+  text-align: start;
+  color: inherit;
+}
+button.var-name {
+  cursor: pointer;
+}
+.var-day {
+  background: var(--surface-2);
+}
+.var-day .var-name {
+  padding-inline-start: 16px;
+}

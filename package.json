@@ -9,6 +9,8 @@
     "typecheck": "tsc -b",
     "preview": "npm run build && wrangler dev",
     "deploy": "node scripts/deploy.mjs",
+    "build:test": "tsc -b && vite build --mode test --outDir dist-test",
+    "deploy:test": "npm run build:test && wrangler deploy -c wrangler.test.jsonc",
     "db:migrate:local": "wrangler d1 migrations apply hm-calibration-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply hm-calibration-db --remote"
   },

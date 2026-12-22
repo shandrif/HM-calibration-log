@@ -4,11 +4,12 @@ import { Toaster } from 'sonner';
 import { I18nContext, STRINGS, getInitialLang, type Lang } from './lib/i18n';
 import { StoreApp } from './StoreApp';
 import { Admin } from './admin/Admin';
+import { TEST_PAGE } from './lib/testPage';
 import { LiquidBackground } from './components/LiquidBackground';
 
 export function App() {
   const [lang, setLangState] = useState<Lang>(getInitialLang);
-  const isAdmin = location.pathname.startsWith('/admin');
+  const isAdmin = TEST_PAGE || location.pathname.startsWith('/admin');
   const effective: Lang = isAdmin ? 'en' : lang;
 
   useEffect(() => {
