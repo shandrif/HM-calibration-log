@@ -45,6 +45,7 @@ interface Loaded {
   file: string;
   from: string;
   to: string;
+  days: string[]; // dates in the report
   skipped: ParsedReport['skipped'];
   tooOld: number; // lines outside the days the app has
   cmp: Comparison;
@@ -57,6 +58,7 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
   const [busy, setBusy] = useState(false);
   const [groupBy, setGroupBy] = useState<GroupBy>('store');
   const [both, setBoth] = useState(false);
+  const [day, setDay] = useState(''); // '' = every date in the report
   const [open, setOpen] = useState<string | null>(null);
 
   const load = async (file: File) => {
@@ -98,7 +100,8 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
       const app = await adminApi.wasteDaily(from, to);
       // only days the report covers: a gap in the file is not a variance
       const appDays = Object.fromEntries(Object.entries(app.days).filter(([d]) => days.has(d)));
-      setData({ file: file.name, from, to, skipped: parsed.skipped, tooOld: parsed.lines.length - lines.length, cmp: compareReport(lines, appDays, allStores) });
+      setData({ file: file.name, from, to, days: [...days].sort(), skipped: parsed.skipped, tooOld: parsed.lines.length - lines.length, cmp: compareReport(lines, appDays, allStores) });
+      setDay('');
       setOpen(null);
     } catch (e) {
       toast.error(e instanceof ApiError && e.status === 401 ? 'You were signed out. Reload the page and sign in again.' : 'Could not compare the report. Try again.');
@@ -108,7 +111,7 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
   };
 
   const byId = useMemo(() => new Map(stores.map((s) => [s.id, s])), [stores]);
-  const all = useMemo(() => (data ? data.cmp.storeDays.filter((d) => byId.has(d.sid)) : []), [data, byId]);
+  const all = useMemo(() => (data ? data.cmp.storeDays.filter((d) => byId.has(d.sid) && (!day || d.day === day)) : []), [data, byId, day]);
   const list = useMemo(() => (both ? all.filter((d) => d.rep && d.app) : all), [all, both]);
   const rows = useMemo(() => {
     const groups = new Map<string, StoreDay[]>();
@@ -130,6 +133,10 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
     return out.sort((a, b) => (groupBy === 'day' ? a.key.localeCompare(b.key) : gap(b) - gap(a) || a.label.localeCompare(b.label)));
   }, [list, groupBy, byId]);
 
+  // the dates shown: the picked one, or the whole report
+  const from = day || data?.from;
+  const to = day || data?.to;
+  const period = from === to ? from! : `${from} → ${to}`;
   const total = sum(list);
   const sar = (s: Sums) => BEAN_KEYS.reduce((a, b) => a + (s[b].rep - s[b].app) * (data?.cmp.price[b] ?? 0), 0);
   const priced = !!data && BEAN_KEYS.every((b) => data.cmp.price[b] != null || total[b].rep + total[b].app === 0);
@@ -138,7 +145,6 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
 
   const exportXlsx = async () => {
     if (!data) return;
-    const period = data.from === data.to ? data.from : `${data.from} → ${data.to}`;
     const { vBars } = await import('./charts');
     const { exportReport } = await import('./xlsx');
     const k = (g: number) => Math.round(g) / 1000;
@@ -151,7 +157,7 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
     ]);
     const sarCol = priced ? [{ header: 'Variance SAR', key: 'sar', fmt: '+#,##0.00;[Red]-#,##0.00;0', width: 13 }] : [];
     await exportReport({
-      file: `HM-waste-variance-${data.from}-to-${data.to}.xlsx`,
+      file: `HM-waste-variance-${from}-to-${to}.xlsx`,
       title: 'Waste report vs app',
       period,
       filters: [filterNote, both && 'only days in both'].filter(Boolean).join(' · ') || undefined,
@@ -222,6 +228,16 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
             if (f) void load(f);
           }}
         />
+        {data && data.days.length > 1 && (
+          <select className="input select var-date" aria-label="Date" value={day} onChange={(e) => setDay(e.target.value)}>
+            <option value="">All dates ({data.days.length})</option>
+            {data.days.map((d) => (
+              <option key={d} value={d}>
+                {new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}
+              </option>
+            ))}
+          </select>
+        )}
         {data && (
           <button className="btn btn-ghost" onClick={() => void exportXlsx().catch(() => toast.error('Could not export'))}>
             Export Excel
@@ -237,8 +253,8 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
       ) : (
         <>
           <p className="muted small var-file">
-            {data.file} · {data.from === data.to ? data.from : `${data.from} → ${data.to}`}
-            {data.to === today && ' · today is not finished yet'}
+            {data.file} · {period}
+            {to === today && ' · today is not finished yet'}
             {filterNote && <> · filtered: {filterNote}</>}
           </p>
           <div className="waste-totals">
@@ -261,10 +277,10 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
 
           {(noRep > 0 || noApp > 0 || data.cmp.unmatched.length > 0 || data.cmp.loose.length > 0 || data.skipped.length > 0 || data.tooOld > 0) && (
             <ul className="var-notes">
-              {noRep > 0 && <li>{noRep} store days have app logs but no line in the report. They count as 0 kg reported.</li>}
-              {noApp > 0 && <li>{noApp} store days are in the report but the store logged nothing in the app. They count as 0 kg in the app.</li>}
+              {noRep > 0 && <li>{noRep} store days have app logs but no line in the report. {both ? 'They are left out.' : 'They count as 0 kg reported.'}</li>}
+              {noApp > 0 && <li>{noApp} store days are in the report but the store logged nothing in the app. {both ? 'They are left out.' : 'They count as 0 kg in the app.'}</li>}
               {data.cmp.unmatched.length > 0 && (
-                <li>Not in the app, left out: {data.cmp.unmatched.map((u) => `${u.store} (${u.code || 'no code'}, ${kg(u.grams)})`).join(', ')}</li>
+                <li>Not in the app, left out{day && ' (whole file)'}: {data.cmp.unmatched.map((u) => `${u.store} (${u.code || 'no code'}, ${kg(u.grams)})`).join(', ')}</li>
               )}
               {data.cmp.loose.length > 0 && (
                 <li>

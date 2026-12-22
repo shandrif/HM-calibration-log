@@ -176,6 +176,7 @@ hidden in the live app; remove the check to release one.
 
 **On trial: store report vs app.** Upload the bean wastage Excel the stores fill in (columns Date, Store, Bean,
 Wasted (kg), Value (SAR), Store code). It is read in the browser, not stored, and compared per store, day and bean with
-the waste recorded in the app. Variance = report − app. Stores are matched by store code; without a known code the name
+the waste recorded in the app. Variance = report − app. The date list shows one day of a
+multi-day file (totals, table and Excel export). Stores are matched by store code; without a known code the name
 must agree, because some B numbers differ between the two (report B126 = Ubhor, app B126 = Jabal Al Nour).
 Rules are in `shared/wasteReport.ts`.
