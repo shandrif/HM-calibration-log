@@ -103,7 +103,7 @@ export function Admin() {
       <main className="admin-main">
         {TEST_PAGE ? (
           <p className="test-note">
-            <b>Test page.</b> Shows live app data, read-only. Nothing here changes the live app.
+            <b>Test page.</b> Live app data is only read. Nothing here changes the live app.
           </p>
         ) : (
         <div className="segmented admin-tabs">

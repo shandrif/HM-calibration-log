@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { adminApi, ApiError, type AdminStore } from '../lib/api';
 import { addDays } from '../lib/time';
@@ -42,7 +42,7 @@ const missing = (list: StoreDay[]) => {
 };
 
 interface Loaded {
-  file: string;
+  file: string; // '' = the report received automatically
   from: string;
   to: string;
   days: string[]; // dates in the report
@@ -60,6 +60,46 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
   const [both, setBoth] = useState(false);
   const [day, setDay] = useState(''); // '' = every date in the report
   const [open, setOpen] = useState<string | null>(null);
+
+  // the report the scheduled project sends every day: null = not loaded yet
+  const [auto, setAuto] = useState<{ day: string; at: number }[] | null>(null);
+
+  const show = useCallback(
+    async (file: string, parsed: ParsedReport, pick: string) => {
+      const min = addDays(today, -(KEEP_DAYS - 1));
+      const lines = parsed.lines.filter((l) => l.day >= min && l.day <= today);
+      if (!lines.length) {
+        toast.error(`No usable rows. The app has data from ${min} to ${today}.`);
+        return;
+      }
+      const days = [...new Set(lines.map((l) => l.day))].sort();
+      const from = days[0];
+      const to = days[days.length - 1];
+      const app = await adminApi.wasteDaily(from, to);
+      // only days the report covers: a gap in the file is not a variance
+      const appDays = Object.fromEntries(Object.entries(app.days).filter(([d]) => days.includes(d)));
+      setData({ file, from, to, days, skipped: parsed.skipped, tooOld: parsed.lines.length - lines.length, cmp: compareReport(lines, appDays, allStores) });
+      setDay(pick);
+      setOpen(null);
+    },
+    [today, allStores],
+  );
+
+  const loadAuto = useCallback(async () => {
+    setBusy(true);
+    try {
+      const { days } = await adminApi.wasteReports();
+      setAuto(days.map(({ day, at }) => ({ day, at })));
+      if (days.length) await show('', { lines: days.flatMap((d) => d.lines), skipped: [] }, days[0].day);
+    } catch {
+      toast.error('Could not load the automatic report. Reload the page to try again.');
+    } finally {
+      setBusy(false);
+    }
+  }, [show]);
+  useEffect(() => {
+    void loadAuto();
+  }, [loadAuto]);
 
   const load = async (file: File) => {
     setBusy(true);
@@ -88,21 +128,7 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
         toast.error('This is not the waste report: columns Date, Store, Bean and Wasted (kg) were not found.');
         return;
       }
-      const min = addDays(today, -(KEEP_DAYS - 1));
-      const lines = parsed.lines.filter((l) => l.day >= min && l.day <= today);
-      if (!lines.length) {
-        toast.error(`No usable rows. The app has data from ${min} to ${today}.`);
-        return;
-      }
-      const days = new Set(lines.map((l) => l.day));
-      const from = [...days].reduce((a, b) => (a < b ? a : b));
-      const to = [...days].reduce((a, b) => (a > b ? a : b));
-      const app = await adminApi.wasteDaily(from, to);
-      // only days the report covers: a gap in the file is not a variance
-      const appDays = Object.fromEntries(Object.entries(app.days).filter(([d]) => days.has(d)));
-      setData({ file: file.name, from, to, days: [...days].sort(), skipped: parsed.skipped, tooOld: parsed.lines.length - lines.length, cmp: compareReport(lines, appDays, allStores) });
-      setDay('');
-      setOpen(null);
+      await show(file.name, parsed, '');
     } catch (e) {
       toast.error(e instanceof ApiError && e.status === 401 ? 'You were signed out. Reload the page and sign in again.' : 'Could not compare the report. Try again.');
     } finally {
@@ -209,6 +235,8 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
     });
   };
 
+  const yesterday = addDays(today, -1);
+  const stamp = (ms: number) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const noRep = all.filter((d) => !d.rep).length;
   const noApp = all.filter((d) => !d.app).length;
 
@@ -243,17 +271,29 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
             Export Excel
           </button>
         )}
+        {data?.file && !!auto?.length && (
+          <button className="btn btn-ghost" disabled={busy} onClick={() => void loadAuto()}>
+            Back to automatic report
+          </button>
+        )}
         <button className={data ? 'btn btn-ghost' : 'btn btn-primary'} disabled={busy} onClick={() => input.current?.click()}>
-          {busy ? 'Comparing…' : data ? 'Upload another report' : 'Upload waste report'}
+          {busy ? 'Loading…' : data ? 'Upload a report' : 'Upload waste report'}
         </button>
       </div>
 
+      {auto && (
+        <p className="var-auto" data-late={!auto.some((d) => d.day === yesterday) || undefined}>
+          {auto.length > 0 && <>Automatic report last received {stamp(Math.max(...auto.map((d) => d.at)))}. </>}
+          {!auto.some((d) => d.day === yesterday) && <b>Yesterday ({yesterday}) has not been received yet.</b>}
+        </p>
+      )}
+
       {!data ? (
-        <p className="empty">Upload the bean wastage Excel the stores fill in. Its dates are compared with what the stores recorded in the app. The file stays on this device.</p>
+        <p className="empty">{busy || !auto ? 'Loading…' : 'The daily report is compared with the app here as soon as it arrives. You can also upload the bean wastage Excel; an uploaded file stays on this device.'}</p>
       ) : (
         <>
           <p className="muted small var-file">
-            {data.file} · {period}
+            {data.file || 'Automatic report'} · {period}
             {to === today && ' · today is not finished yet'}
             {filterNote && <> · filtered: {filterNote}</>}
           </p>

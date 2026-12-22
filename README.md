@@ -180,3 +180,10 @@ the waste recorded in the app. Variance = report − app. The date list shows on
 multi-day file (totals, table and Excel export). Stores are matched by store code; without a known code the name
 must agree, because some B numbers differ between the two (report B126 = Ubhor, app B126 = Jabal Al Nour).
 Rules are in `shared/wasteReport.ts`.
+
+**Daily report without uploading.** A scheduled task in the person's own Claude project sends the wastage to
+`POST /api/wastage-report` (`worker/wasteReport.ts`): header `Authorization: Bearer <REPORT_KEY>`, body
+`{"rows":[{"date","store","bean","kg","sar","code"}]}`, one row per store, day and bean. A report is saved whole or
+refused with the reasons (duplicates, grams sent as kg, fewer than 50 stores in a day, unknown beans, dates outside 92
+days); sending a day again replaces it. The key can only add reports. On the test page they are kept in their own
+database, `hm-calibration-test-db` (`migrations-test/`), and the newest day is shown when the page opens.

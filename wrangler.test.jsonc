@@ -1,5 +1,5 @@
 {
-  // Separate test site for admin changes. Not the live app: own name, own address, no schedule, read-only (worker/test.ts).
+  // Separate test site for admin changes. Not the live app: own name, own address, no schedule, live data read-only (worker/test.ts).
   // Deploy with: npm run deploy:test
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "hm-calibration-test",
@@ -13,8 +13,10 @@
     "run_worker_first": ["/api/*"]
   },
   "d1_databases": [
-    { "binding": "DB", "database_name": "hm-calibration-db", "database_id": "d39707fd-8213-4359-9b43-385728d5cea2" }
+    { "binding": "DB", "database_name": "hm-calibration-db", "database_id": "d39707fd-8213-4359-9b43-385728d5cea2" },
+    // its own database, for the wastage reports it receives
+    { "binding": "REPORTS", "database_name": "hm-calibration-test-db", "database_id": "6eb46411-d68c-48ac-a00b-327a6c287bab", "migrations_dir": "migrations-test" }
   ],
   "vars": { "TZ_OFFSET_MIN": "180", "RETENTION_DAYS": "92", "VAPID_PUBLIC_KEY": "", "PLAN": "paid" }
-  // Secrets of its own (never the live ones): SESSION_SECRET, ADMIN_PASSWORD
+  // Secrets of its own (never the live ones): SESSION_SECRET, ADMIN_PASSWORD, REPORT_KEY
 }

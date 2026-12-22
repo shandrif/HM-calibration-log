@@ -46,7 +46,8 @@ import {
   isDay,
   bagExpired,
 } from '../shared/config';
-import { signToken, verifyToken, hashPin, randomId, safeEqual, sha256hex } from './lib/crypto';
+import { signToken, verifyToken, hashPin, randomId, safeEqual } from './lib/crypto';
+import { ADMIN_COOKIE, adminPwTag, requireAdmin } from './lib/admin';
 import { checkGeofence, type Fix } from './lib/geo';
 import { sendTickle } from './lib/push';
 import { fetchUsage, planLimits, WARN_AT, type UsageSnapshot } from './lib/usage';
@@ -98,7 +99,6 @@ type Session = { sid: number; pv: number; iat: number };
 type AppCtx = Context<{ Bindings: Env; Variables: { store: StoreRow } }>;
 
 const STORE_COOKIE = 'hm_s';
-const ADMIN_COOKIE = 'hm_a';
 const COOKIE_MAX_AGE = 180 * 24 * 3600;
 
 const app = new Hono<{ Bindings: Env; Variables: { store: StoreRow } }>();
@@ -946,17 +946,6 @@ app.post('/api/push/unsubscribe', requireStore, async (c) => {
 });
 
 // ---------------------------------------------------------------- admin (head office)
-
-async function requireAdmin(c: Context<{ Bindings: Env }>, next: () => Promise<void>) {
-  const s = await verifyToken<{ adm: number; iat: number; pw?: string }>(getCookie(c, ADMIN_COOKIE), c.env.SESSION_SECRET);
-  if (!s?.adm || !(Date.now() - s.iat <= 7 * 24 * 3600 * 1000)) return err(c, 401, 'signed_out');
-  // changing ADMIN_PASSWORD signs every admin device out
-  if (!c.env.ADMIN_PASSWORD || s.pw !== (await adminPwTag(c.env.ADMIN_PASSWORD))) return err(c, 401, 'signed_out');
-  await next();
-}
-
-/** A short fingerprint of the admin password kept in the admin cookie (not the password itself). */
-const adminPwTag = async (pw: string) => (await sha256hex('admin-session:' + pw)).slice(0, 16);
 
 app.post('/api/admin/login', async (c) => {
   const { password } = await readBody<{ password?: string }>(c);
