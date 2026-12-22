@@ -1,23 +1,19 @@
-// Receives the stores' daily wastage report from the scheduled project and hands it to the admin page.
+// Keeps the stores' own wastage report, uploaded by head office on the Bean waste tab (usually once a week).
 import { Hono } from 'hono';
 import { dayKey } from '../shared/config';
 import { parseReport, type ReportLine } from '../shared/wasteReport';
 import type { Env } from './index';
 import { requireAdmin } from './lib/admin';
-import { safeEqual } from './lib/crypto';
 
 export interface ReportEnv extends Env {
   REPORTS: D1Database;
-  /** The sender's key. It can only add reports: it opens nothing else. */
-  REPORT_KEY?: string;
 }
 
 const MAX_BYTES = 2_000_000;
 const MAX_ROWS = 5000;
-const MAX_KG = 100; // one store, one bean, one day: more than this means grams were sent as kg
+const MAX_KG = 100; // one store, one bean, one day: more than this means the file has grams, not kg
 const MIN_STORES = 50; // fewer stores in a day means a broken or unfinished export (about 95 report)
 const KEEP_DAYS = 92;
-const SHOW_DAYS = 31;
 const DAY_MS = 24 * 3600 * 1000;
 
 type Row = { date?: unknown; store?: unknown; bean?: unknown; kg?: unknown; sar?: unknown; code?: unknown };
@@ -35,10 +31,10 @@ export function checkReport(rows: unknown, today: string, oldest: string): { lin
   for (const l of parsed.lines) {
     const who = `${l.day} ${l.store || l.code} ${l.bean}`;
     if (l.day > today || l.day < oldest) problems.push(`${who}: date must be from ${oldest} to ${today}`);
-    if (l.grams > MAX_KG * 1000) problems.push(`${who}: ${l.grams / 1000} kg is too much; send kg, not grams`);
+    if (l.grams > MAX_KG * 1000) problems.push(`${who}: ${l.grams / 1000} kg is too much (grams instead of kg?)`);
     const store = l.code || l.store;
     const key = `${l.day}|${store}|${l.bean}`;
-    if (seen.has(key)) problems.push(`${who}: sent twice; send one row with the day's total`);
+    if (seen.has(key)) problems.push(`${who}: is in the file twice`);
     seen.add(key);
     stores.set(l.day, (stores.get(l.day) ?? new Set()).add(store));
   }
@@ -48,9 +44,12 @@ export function checkReport(rows: unknown, today: string, oldest: string): { lin
 
 export const reports = new Hono<{ Bindings: ReportEnv }>();
 
-reports.post('/api/wastage-report', async (c) => {
-  const key = /^Bearer (.+)$/.exec(c.req.header('authorization') ?? '')?.[1];
-  if (!c.env.REPORT_KEY || !key || !safeEqual(key.trim(), c.env.REPORT_KEY)) return c.json({ error: 'bad_key' }, 401);
+/** Saves an uploaded report. Only the dates in it are added or replaced; every other saved date stays as it is. */
+reports.post('/api/admin/wastage-report', requireAdmin, async (c) => {
+  // same cross-site guard as the live app: own pages only, JSON only
+  const origin = c.req.header('origin');
+  if (origin && origin !== new URL(c.req.url).origin) return c.json({ error: 'bad_origin' }, 403);
+  if (!(c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json')) return c.json({ error: 'json_only' }, 415);
   const text = await c.req.text();
   if (text.length > MAX_BYTES) return c.json({ error: 'too_large' }, 413);
   let body: { rows?: unknown } | null = null;
@@ -75,22 +74,16 @@ reports.post('/api/wastage-report', async (c) => {
     ),
     c.env.REPORTS.prepare('DELETE FROM waste_reports WHERE day < ?1').bind(oldest),
   ]);
-  return c.json({
-    saved: true,
-    days: [...byDay].sort().map(([day, lines]) => ({
-      day,
-      rows: lines.length,
-      stores: new Set(lines.map((l) => l.code || l.store)).size,
-      kg: Math.round(lines.reduce((a, l) => a + l.grams, 0)) / 1000,
-    })),
-  });
+  return c.json({ saved: true, days: [...byDay.keys()].sort() });
 });
 
-/** The saved reports of the last 31 days, newest first. */
+/** Every saved date, newest first (at = when its report was uploaded). */
 reports.get('/api/admin/wastage-report', requireAdmin, async (c) => {
-  const from = dayKey(Date.now() - (SHOW_DAYS - 1) * DAY_MS, Number(c.env.TZ_OFFSET_MIN || 180));
+  const from = dayKey(Date.now() - (KEEP_DAYS - 1) * DAY_MS, Number(c.env.TZ_OFFSET_MIN || 180));
   const { results } = await c.env.REPORTS.prepare('SELECT day, received_at, lines FROM waste_reports WHERE day >= ?1 ORDER BY day DESC')
     .bind(from)
     .all<{ day: string; received_at: number; lines: string }>();
-  return c.json({ days: results.map((r) => ({ day: r.day, at: r.received_at, lines: JSON.parse(r.lines) as ReportLine[] })) });
+  // lines are stored as JSON already: passed on as they are
+  const days = results.map((r) => `{"day":${JSON.stringify(r.day)},"at":${r.received_at},"lines":${r.lines}}`);
+  return c.body(`{"days":[${days.join(',')}]}`, 200, { 'Content-Type': 'application/json' });
 });

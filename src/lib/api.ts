@@ -132,6 +132,8 @@ export const adminApi = {
   refreshUsage: () => req('POST', '/api/admin/usage/refresh'),
   waste: (from: string, to: string) => req<WasteResponse>('GET', `/api/admin/waste?from=${from}&to=${to}`),
   wasteDaily: (from: string, to: string) => req<Required<WasteResponse>>('GET', `/api/admin/waste?from=${from}&to=${to}&daily=1`),
+  saveWasteReport: (lines: ReportLine[]) =>
+    req<{ days: string[] }>('POST', '/api/admin/wastage-report', { rows: lines.map((l) => ({ date: l.day, store: l.store, bean: l.bean, kg: l.grams / 1000, sar: l.sar, code: l.code })) }),
   wasteReports: () => req<{ days: { day: string; at: number; lines: ReportLine[] }[] }>('GET', '/api/admin/wastage-report'),
   batches: (from: string, to: string) => req<BatchesResponse>('GET', `/api/admin/batches?from=${from}&to=${to}`),
   pins: (body: { ids?: number[]; onlyMissing?: boolean }) =>

@@ -175,15 +175,13 @@ deployed only with `npm run deploy`. Features on trial are wrapped in `TEST_PAGE
 hidden in the live app; remove the check to release one.
 
 **On trial: store report vs app.** Upload the bean wastage Excel the stores fill in (columns Date, Store, Bean,
-Wasted (kg), Value (SAR), Store code). It is read in the browser, not stored, and compared per store, day and bean with
+Wasted (kg), Value (SAR), Store code). It is read in the browser, its dates are saved, and it is compared per store, day and bean with
 the waste recorded in the app. Variance = report − app. The date list shows one day of a
 multi-day file (totals, table and Excel export). Stores are matched by store code; without a known code the name
 must agree, because some B numbers differ between the two (report B126 = Ubhor, app B126 = Jabal Al Nour).
 Rules are in `shared/wasteReport.ts`.
 
-**Daily report without uploading.** A scheduled task in the person's own Claude project sends the wastage to
-`POST /api/wastage-report` (`worker/wasteReport.ts`): header `Authorization: Bearer <REPORT_KEY>`, body
-`{"rows":[{"date","store","bean","kg","sar","code"}]}`, one row per store, day and bean. A report is saved whole or
-refused with the reasons (duplicates, grams sent as kg, fewer than 50 stores in a day, unknown beans, dates outside 92
-days); sending a day again replaces it. The key can only add reports. On the test page they are kept in their own
-database, `hm-calibration-test-db` (`migrations-test/`), and the newest day is shown when the page opens.
+**Weekly upload.** The file's dates are saved by `POST /api/admin/wastage-report` (`worker/wasteReport.ts`, admin sign-in):
+only the dates in the file are added or replaced, all other saved dates stay. A file is saved whole or refused with the
+reasons (a store, day and bean twice, grams instead of kg, fewer than 50 stores in a day). Dates are kept 92 days like
+the app's own data. On the test page they are in their own database, `hm-calibration-test-db` (`migrations-test/`).

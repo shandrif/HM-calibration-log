@@ -14,9 +14,9 @@
   },
   "d1_databases": [
     { "binding": "DB", "database_name": "hm-calibration-db", "database_id": "d39707fd-8213-4359-9b43-385728d5cea2" },
-    // its own database, for the wastage reports it receives
+    // its own database, for the wastage reports uploaded here
     { "binding": "REPORTS", "database_name": "hm-calibration-test-db", "database_id": "6eb46411-d68c-48ac-a00b-327a6c287bab", "migrations_dir": "migrations-test" }
   ],
   "vars": { "TZ_OFFSET_MIN": "180", "RETENTION_DAYS": "92", "VAPID_PUBLIC_KEY": "", "PLAN": "paid" }
-  // Secrets of its own (never the live ones): SESSION_SECRET, ADMIN_PASSWORD, REPORT_KEY
+  // Secrets of its own (never the live ones): SESSION_SECRET, ADMIN_PASSWORD
 }

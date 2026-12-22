@@ -7028,11 +7028,3 @@ button.var-name {
   background-repeat: no-repeat;
   background-position: right 12px center;
 }
-.var-auto {
-  margin: 0 0 8px;
-  font-size: 13px;
-  color: var(--muted);
-}
-.var-auto[data-late] b {
-  color: color-mix(in srgb, var(--red) 78%, var(--ink));
-}

@@ -24,6 +24,11 @@ const diffKg = (p: Pair) => {
 const diffPct = (p: Pair) => (p.app ? signed(Math.round(((p.rep - p.app) / p.app) * 100), `${Math.abs(Math.round(((p.rep - p.app) / p.app) * 100))}%`) : '');
 const tone = (p: Pair) => (Math.abs(p.rep - p.app) < 5 ? undefined : p.rep < p.app ? 'under' : 'over');
 
+const dayText = (d: string, weekday = false) =>
+  new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { ...(weekday && { weekday: 'short' }), day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+/** "19 Dec 2026 – 21 Dec 2026 (3 days)" */
+const span = (days: string[]) => (days.length === 1 ? dayText(days[0]) : `${dayText(days[0])} – ${dayText(days[days.length - 1])} (${days.length} days)`);
+
 function sum(list: StoreDay[]): Sums {
   const s: Sums = { ethiopian: { rep: 0, app: 0 }, brazilian: { rep: 0, app: 0 }, espresso: { rep: 0, app: 0 }, total: { rep: 0, app: 0 } };
   for (const d of list)
@@ -42,64 +47,43 @@ const missing = (list: StoreDay[]) => {
 };
 
 interface Loaded {
-  file: string; // '' = the report received automatically
-  from: string;
-  to: string;
-  days: string[]; // dates in the report
-  skipped: ParsedReport['skipped'];
-  tooOld: number; // lines outside the days the app has
+  uploads: { at: number; days: string[] }[]; // dates saved together, newest upload first
+  days: string[]; // every saved date
   cmp: Comparison;
 }
 
-/** Upload the waste report the stores fill in by hand and compare it with the waste recorded in the app. */
+/** Upload the waste report the stores fill in by hand and compare it with the waste recorded in the app.
+    Uploaded dates are saved; a later upload adds or replaces only its own dates. */
 export function ReportVariance({ stores, allStores, today, filterNote }: { stores: AdminStore[]; allStores: AdminStore[]; today: string; filterNote?: string }) {
   const input = useRef<HTMLInputElement>(null);
   const [data, setData] = useState<Loaded | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
+  // rows of the file just uploaded that could not be used
+  const [left, setLeft] = useState<{ skipped: ParsedReport['skipped']; tooOld: number } | null>(null);
   const [groupBy, setGroupBy] = useState<GroupBy>('store');
   const [both, setBoth] = useState(false);
-  const [day, setDay] = useState(''); // '' = every date in the report
+  const [view, setView] = useState(''); // one date, one upload (its time), or '' = every saved date
   const [open, setOpen] = useState<string | null>(null);
 
-  // the report the scheduled project sends every day: null = not loaded yet
-  const [auto, setAuto] = useState<{ day: string; at: number }[] | null>(null);
-
-  const show = useCallback(
-    async (file: string, parsed: ParsedReport, pick: string) => {
-      const min = addDays(today, -(KEEP_DAYS - 1));
-      const lines = parsed.lines.filter((l) => l.day >= min && l.day <= today);
-      if (!lines.length) {
-        toast.error(`No usable rows. The app has data from ${min} to ${today}.`);
-        return;
-      }
-      const days = [...new Set(lines.map((l) => l.day))].sort();
-      const from = days[0];
-      const to = days[days.length - 1];
-      const app = await adminApi.wasteDaily(from, to);
-      // only days the report covers: a gap in the file is not a variance
-      const appDays = Object.fromEntries(Object.entries(app.days).filter(([d]) => days.includes(d)));
-      setData({ file, from, to, days, skipped: parsed.skipped, tooOld: parsed.lines.length - lines.length, cmp: compareReport(lines, appDays, allStores) });
-      setDay(pick);
-      setOpen(null);
-    },
-    [today, allStores],
-  );
-
-  const loadAuto = useCallback(async () => {
-    setBusy(true);
-    try {
-      const { days } = await adminApi.wasteReports();
-      setAuto(days.map(({ day, at }) => ({ day, at })));
-      if (days.length) await show('', { lines: days.flatMap((d) => d.lines), skipped: [] }, days[0].day);
-    } catch {
-      toast.error('Could not load the automatic report. Reload the page to try again.');
-    } finally {
-      setBusy(false);
-    }
-  }, [show]);
+  /** Every saved date, compared with the app. Opens on the dates uploaded last. */
+  const loadSaved = useCallback(async () => {
+    const { days: saved } = await adminApi.wasteReports();
+    if (!saved.length) return setData(null);
+    const days = saved.map((d) => d.day).sort();
+    const app = await adminApi.wasteDaily(days[0], days[days.length - 1]);
+    // only the uploaded dates: a date without a report is not a variance
+    const appDays = Object.fromEntries(Object.entries(app.days).filter(([d]) => days.includes(d)));
+    // dates uploaded together, newest upload first
+    const uploads = [...new Set(saved.map((d) => d.at))].sort((a, b) => b - a).map((at) => ({ at, days: saved.filter((d) => d.at === at).map((d) => d.day).sort() }));
+    setData({ uploads, days, cmp: compareReport(saved.flatMap((d) => d.lines), appDays, allStores) });
+    setView(String(uploads[0].at));
+    setOpen(null);
+  }, [allStores]);
   useEffect(() => {
-    void loadAuto();
-  }, [loadAuto]);
+    loadSaved()
+      .catch(() => toast.error('Could not load the saved reports. Reload the page to try again.'))
+      .finally(() => setBusy(false));
+  }, [loadSaved]);
 
   const load = async (file: File) => {
     setBusy(true);
@@ -128,16 +112,29 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
         toast.error('This is not the waste report: columns Date, Store, Bean and Wasted (kg) were not found.');
         return;
       }
-      await show(file.name, parsed, '');
+      const min = addDays(today, -(KEEP_DAYS - 1));
+      const lines = parsed.lines.filter((l) => l.day >= min && l.day <= today);
+      if (!lines.length) {
+        toast.error(`Nothing saved: no usable rows. The app has data from ${min} to ${today}.`);
+        return;
+      }
+      const { days } = await adminApi.saveWasteReport(lines);
+      setLeft({ skipped: parsed.skipped, tooOld: parsed.lines.length - lines.length });
+      toast.success(`Saved ${span(days)}. Other dates were not changed.`);
+      await loadSaved();
     } catch (e) {
-      toast.error(e instanceof ApiError && e.status === 401 ? 'You were signed out. Reload the page and sign in again.' : 'Could not compare the report. Try again.');
+      const problems = e instanceof ApiError && Array.isArray(e.data.problems) ? (e.data.problems as string[]) : null;
+      if (problems) toast.error(`Nothing saved. Correct the file and upload it again: ${problems.slice(0, 3).join('; ')}${problems.length > 3 ? '…' : ''}`, { duration: 15000 });
+      else toast.error(e instanceof ApiError && e.status === 401 ? 'You were signed out. Reload the page and sign in again.' : 'Could not save the report. Try again.');
     } finally {
       setBusy(false);
     }
   };
 
   const byId = useMemo(() => new Map(stores.map((s) => [s.id, s])), [stores]);
-  const all = useMemo(() => (data ? data.cmp.storeDays.filter((d) => byId.has(d.sid) && (!day || d.day === day)) : []), [data, byId, day]);
+  // the dates on screen
+  const shown = useMemo(() => (!data ? [] : !view ? data.days : (data.uploads.find((u) => String(u.at) === view)?.days ?? [view])), [data, view]);
+  const all = useMemo(() => (data ? data.cmp.storeDays.filter((d) => byId.has(d.sid) && shown.includes(d.day)) : []), [data, byId, shown]);
   const list = useMemo(() => (both ? all.filter((d) => d.rep && d.app) : all), [all, both]);
   const rows = useMemo(() => {
     const groups = new Map<string, StoreDay[]>();
@@ -159,10 +156,9 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
     return out.sort((a, b) => (groupBy === 'day' ? a.key.localeCompare(b.key) : gap(b) - gap(a) || a.label.localeCompare(b.label)));
   }, [list, groupBy, byId]);
 
-  // the dates shown: the picked one, or the whole report
-  const from = day || data?.from;
-  const to = day || data?.to;
-  const period = from === to ? from! : `${from} → ${to}`;
+  const from = shown[0];
+  const to = shown[shown.length - 1];
+  const period = from === to ? from : `${from} → ${to}`;
   const total = sum(list);
   const sar = (s: Sums) => BEAN_KEYS.reduce((a, b) => a + (s[b].rep - s[b].app) * (data?.cmp.price[b] ?? 0), 0);
   const priced = !!data && BEAN_KEYS.every((b) => data.cmp.price[b] != null || total[b].rep + total[b].app === 0);
@@ -235,7 +231,7 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
     });
   };
 
-  const yesterday = addDays(today, -1);
+  const at = data?.uploads.find((u) => u.days.includes(to))?.at;
   const stamp = (ms: number) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const noRep = all.filter((d) => !d.rep).length;
   const noApp = all.filter((d) => !d.app).length;
@@ -257,13 +253,18 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
           }}
         />
         {data && data.days.length > 1 && (
-          <select className="input select var-date" aria-label="Date" value={day} onChange={(e) => setDay(e.target.value)}>
-            <option value="">All dates ({data.days.length})</option>
-            {data.days.map((d) => (
-              <option key={d} value={d}>
-                {new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}
-              </option>
+          <select className="input select var-date" aria-label="Dates" value={view} onChange={(e) => setView(e.target.value)}>
+            {data.uploads.map((u) => (
+              <optgroup key={u.at} label={`Uploaded ${stamp(u.at)}`}>
+                {u.days.length > 1 && <option value={u.at}>{span(u.days)}</option>}
+                {u.days.map((d) => (
+                  <option key={d} value={u.days.length > 1 ? d : u.at}>
+                    {dayText(d, true)}
+                  </option>
+                ))}
+              </optgroup>
             ))}
+            {data.uploads.length > 1 && <option value="">All uploaded dates ({data.days.length})</option>}
           </select>
         )}
         {data && (
@@ -271,29 +272,17 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
             Export Excel
           </button>
         )}
-        {data?.file && !!auto?.length && (
-          <button className="btn btn-ghost" disabled={busy} onClick={() => void loadAuto()}>
-            Back to automatic report
-          </button>
-        )}
         <button className={data ? 'btn btn-ghost' : 'btn btn-primary'} disabled={busy} onClick={() => input.current?.click()}>
-          {busy ? 'Loading…' : data ? 'Upload a report' : 'Upload waste report'}
+          {busy ? 'Loading…' : data ? 'Upload next report' : 'Upload waste report'}
         </button>
       </div>
 
-      {auto && (
-        <p className="var-auto" data-late={!auto.some((d) => d.day === yesterday) || undefined}>
-          {auto.length > 0 && <>Automatic report last received {stamp(Math.max(...auto.map((d) => d.at)))}. </>}
-          {!auto.some((d) => d.day === yesterday) && <b>Yesterday ({yesterday}) has not been received yet.</b>}
-        </p>
-      )}
-
       {!data ? (
-        <p className="empty">{busy || !auto ? 'Loading…' : 'The daily report is compared with the app here as soon as it arrives. You can also upload the bean wastage Excel; an uploaded file stays on this device.'}</p>
+        <p className="empty">{busy ? 'Loading…' : 'Upload the bean wastage Excel. Its dates are saved and compared with what the stores recorded in the app. Other dates stay as they are.'}</p>
       ) : (
         <>
           <p className="muted small var-file">
-            {data.file || 'Automatic report'} · {period}
+            {period}{at && ` · uploaded ${stamp(at)}`}
             {to === today && ' · today is not finished yet'}
             {filterNote && <> · filtered: {filterNote}</>}
           </p>
@@ -315,12 +304,12 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
             Variance = report − app. <b className="var-under">Minus</b>: the store reported less than it recorded in the app. <b className="var-over">Plus</b>: it reported more.
           </p>
 
-          {(noRep > 0 || noApp > 0 || data.cmp.unmatched.length > 0 || data.cmp.loose.length > 0 || data.skipped.length > 0 || data.tooOld > 0) && (
+          {(noRep > 0 || noApp > 0 || data.cmp.unmatched.length > 0 || data.cmp.loose.length > 0 || !!left?.skipped.length || !!left?.tooOld) && (
             <ul className="var-notes">
               {noRep > 0 && <li>{noRep} store days have app logs but no line in the report. {both ? 'They are left out.' : 'They count as 0 kg reported.'}</li>}
               {noApp > 0 && <li>{noApp} store days are in the report but the store logged nothing in the app. {both ? 'They are left out.' : 'They count as 0 kg in the app.'}</li>}
               {data.cmp.unmatched.length > 0 && (
-                <li>Not in the app, left out{day && ' (whole file)'}: {data.cmp.unmatched.map((u) => `${u.store} (${u.code || 'no code'}, ${kg(u.grams)})`).join(', ')}</li>
+                <li>Not in the app, left out{shown.length < data.days.length && ' (all uploaded dates)'}: {data.cmp.unmatched.map((u) => `${u.store} (${u.code || 'no code'}, ${kg(u.grams)})`).join(', ')}</li>
               )}
               {data.cmp.loose.length > 0 && (
                 <li>
@@ -328,12 +317,12 @@ export function ReportVariance({ stores, allStores, today, filterNote }: { store
                   {data.cmp.loose.map((l) => `${l.store} → ${l.to.name} (${l.to.code})`).join('; ')}
                 </li>
               )}
-              {data.tooOld > 0 && <li>Rows left out: {data.tooOld}. Their dates are outside the {KEEP_DAYS} days the app keeps.</li>}
-              {data.skipped.length > 0 && (
+              {!!left?.tooOld && <li>Rows of the last file left out: {left.tooOld}. Their dates are outside the {KEEP_DAYS} days the app keeps.</li>}
+              {!!left?.skipped.length && (
                 <li>
-                  Rows that could not be read ({data.skipped.length}):{' '}
-                  {data.skipped.slice(0, 5).map((s) => `row ${s.row} (${s.why})`).join(', ')}
-                  {data.skipped.length > 5 && '…'}
+                  Rows of the last file that could not be read ({left.skipped.length}):{' '}
+                  {left.skipped.slice(0, 5).map((s) => `row ${s.row} (${s.why})`).join(', ')}
+                  {left.skipped.length > 5 && '…'}
                 </li>
               )}
             </ul>
